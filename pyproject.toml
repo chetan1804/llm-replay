@@ -1,5 +1,5 @@
 [project]
-name = "llm-replay"
+name = "llm-replay-cli"
 version = "0.1.0"
 description = "Record LLM API calls once, replay them forever. Fast, deterministic and free LLM tests in CI."
 readme = "README.md"

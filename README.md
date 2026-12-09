@@ -1,8 +1,8 @@
 # llm-replay
 
 [![CI](https://github.com/chetan1804/llm-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/chetan1804/llm-replay/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/llm-replay.svg)](https://pypi.org/project/llm-replay/)
-[![Python](https://img.shields.io/pypi/pyversions/llm-replay.svg)](https://pypi.org/project/llm-replay/)
+[![PyPI](https://img.shields.io/pypi/v/llm-replay-cli.svg)](https://pypi.org/project/llm-replay-cli/)
+[![Python](https://img.shields.io/pypi/pyversions/llm-replay-cli.svg)](https://pypi.org/project/llm-replay-cli/)
 [![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-brightgreen.svg)](#contributing)
 [![Typed](https://img.shields.io/badge/typing-mypy%20strict-blue.svg)](https://mypy-lang.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
@@ -47,8 +47,11 @@ save on every run.
 ## 30-second quickstart
 
 ```bash
-pip install llm-replay            # or: uv add --dev llm-replay
+pip install llm-replay-cli        # or: uv add --dev llm-replay-cli
 ```
+
+The package is published on PyPI as `llm-replay-cli`; you import it as
+`llm_replay`, and the command line is `llm-replay`.
 
 ```python
 # test_chat.py
@@ -345,7 +348,7 @@ The same transports work in httpx2 clients:
 ## Command line
 
 ```bash
-pip install "llm-replay[cli]"
+pip install "llm-replay-cli[cli]"
 ```
 
 ```text
