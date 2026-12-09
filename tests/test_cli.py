@@ -199,4 +199,4 @@ def test_main(
 
     monkeypatch.setitem(sys.modules, "typer", None)
     assert main(["stats"]) == 1
-    assert "pip install 'llm-replay[cli]'" in capsys.readouterr().err
+    assert "pip install 'llm-replay-cli[cli]'" in capsys.readouterr().err

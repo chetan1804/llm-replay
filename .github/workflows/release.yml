@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/llm-replay/
+      url: https://pypi.org/project/llm-replay-cli/
     permissions:
       id-token: write # trusted publishing: no PyPI token is stored in GitHub
     steps:

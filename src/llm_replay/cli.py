@@ -1,4 +1,4 @@
-"""The ``llm-replay`` command line (install with ``pip install "llm-replay[cli]"``).
+"""The ``llm-replay`` command line (install with ``pip install "llm-replay-cli[cli]"``).
 
 Commands:
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     import typer
 
 INSTALL_HINT = (
-    "The llm-replay command line needs the [cli] extra:\n\n    pip install 'llm-replay[cli]'\n"
+    "The llm-replay command line needs the [cli] extra:\n\n    pip install 'llm-replay-cli[cli]'\n"
 )
 
 
