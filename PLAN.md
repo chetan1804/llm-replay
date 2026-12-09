@@ -18,7 +18,7 @@ green, then a conventional commit.
   - `match_on`, `ignore_fields`, custom matcher, ordered duplicate playback
   - `scrub.py`: header scrubbing, API-key patterns, custom regex scrubbers
   - `CassetteMissError` with closest-request diff
-- [ ] **M4 — pytest plugin + CLI**
+- [x] **M4 — pytest plugin + CLI**
   - `llm_replay` fixture, `--llm-replay-mode`, `--llm-replay-dir`, marker, usage log
   - `llm-replay stats | prune | show`
 - [ ] **M5 — SDK integration tests, examples, docs, CI, release**

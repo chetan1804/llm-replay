@@ -67,13 +67,16 @@ class ReplayCore:
         self.cassette = cassette
         self.config = config
         self.matcher = RequestMatcher(config.match_on, config.ignore_fields, config.matcher)
-        self.misses: list[CassetteMissError] = []
         if config.mode is Mode.RECORD:
             cassette.discard_on_write()
 
     @property
     def mode(self) -> Mode:
         return self.config.mode
+
+    @property
+    def misses(self) -> list[CassetteMissError]:
+        return self.cassette.misses
 
     def live_request(self, request: httpx.Request) -> RecordedRequest:
         """The request as it would be stored (scrubbed), for matching and recording."""
