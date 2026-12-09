@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import Any, cast
 
 import httpx
 
+from ._compat import flavor_of
 from .cassette import (
     NOT_JSON,
     Cassette,
@@ -31,14 +33,11 @@ from .config import Matcher, Mode, ReplayConfig, resolve_cassette_dir
 from .errors import CassetteMissError
 from .matcher import RequestMatcher
 from .streaming import (
-    AsyncRecordingStream,
-    AsyncReplayStream,
-    RecordingStream,
-    ReplayStream,
     detect_stream_format,
     event_payloads,
     join_events,
     split_events,
+    stream_classes,
 )
 
 _CASSETTE_SUFFIXES = (".yaml", ".yml")
@@ -145,16 +144,24 @@ class ReplayCore:
     ) -> httpx.Response:
         recorded = interaction.response
         headers = recorded.replay_headers()
+        flavor = flavor_of(request)
         if recorded.stream is not None:
             chunks = join_events(recorded.stream, recorded.stream_format or "sse")
+            classes = stream_classes(flavor)
             stream: httpx.SyncByteStream | httpx.AsyncByteStream = (
-                AsyncReplayStream(chunks, self.config.chunk_delay)
+                classes.async_replay(chunks, self.config.chunk_delay)
                 if is_async
-                else ReplayStream(chunks, self.config.chunk_delay)
+                else classes.replay(chunks, self.config.chunk_delay)
             )
-            return httpx.Response(recorded.status, headers=headers, stream=stream, request=request)
-        return httpx.Response(
-            recorded.status, headers=headers, content=recorded.content(), request=request
+            return cast(
+                httpx.Response,
+                flavor.Response(recorded.status, headers=headers, stream=stream, request=request),
+            )
+        return cast(
+            httpx.Response,
+            flavor.Response(
+                recorded.status, headers=headers, content=recorded.content(), request=request
+            ),
         )
 
     # -- recording ---------------------------------------------------------
@@ -198,24 +205,39 @@ class ReplayCore:
         def on_complete(content: bytes) -> None:
             self.record(live, upstream, content)
 
+        classes = stream_classes(flavor_of(request))
         stream: httpx.SyncByteStream | httpx.AsyncByteStream = (
-            AsyncRecordingStream(upstream, on_complete)
+            classes.async_recording(upstream, on_complete)
             if is_async
-            else RecordingStream(upstream, on_complete)
+            else classes.recording(upstream, on_complete)
         )
-        return httpx.Response(
+        return _response(request, upstream, stream=stream)
+
+
+def _response(
+    request: httpx.Request,
+    upstream: httpx.Response,
+    *,
+    content: bytes | None = None,
+    stream: httpx.SyncByteStream | httpx.AsyncByteStream | None = None,
+) -> httpx.Response:
+    """A response of the request's own library, with upstream's status and headers.
+
+    The body is already decoded, so headers describing the wire encoding go.
+    """
+    hop = {"content-encoding", "content-length", "transfer-encoding"}
+    headers = [(k, v) for k, v in upstream.headers.multi_items() if k.lower() not in hop]
+    return cast(
+        httpx.Response,
+        flavor_of(request).Response(
             upstream.status_code,
-            headers=_decoded_headers(upstream),
+            headers=headers,
+            content=content,
             stream=stream,
             request=request,
             extensions=upstream.extensions,
-        )
-
-
-def _decoded_headers(upstream: httpx.Response) -> list[tuple[str, str]]:
-    """Upstream headers minus those that describe the (now decoded) wire encoding."""
-    hop = {"content-encoding", "content-length", "transfer-encoding"}
-    return [(k, v) for k, v in upstream.headers.multi_items() if k.lower() not in hop]
+        ),
+    )
 
 
 def _make_core(
@@ -236,12 +258,15 @@ def _make_core(
 
 
 class ReplayTransport(httpx.BaseTransport):
-    """A sync httpx transport that records to and replays from a cassette.
+    """A sync transport that records to and replays from a cassette.
+
+    Works with ``httpx.Client`` and with ``httpx2.Client`` (used by recent
+    OpenAI and Anthropic SDKs): responses are built with the request's library.
 
     Args:
         cassette: A :class:`Cassette`, or a cassette name / path (see :func:`cassette_path`).
         wrapped: The transport used to reach upstream. Defaults to a plain
-            :class:`httpx.HTTPTransport`, created only when a request needs it.
+            ``HTTPTransport`` of the request's library, created only when needed.
         cassette_dir: Directory for cassette names. Defaults to ``LLM_REPLAY_DIR``
             or ``tests/cassettes``.
         config: A ready :class:`ReplayConfig` (instead of the keyword options).
@@ -276,12 +301,14 @@ class ReplayTransport(httpx.BaseTransport):
         )
         self._core = _make_core(cassette, cassette_dir, config, options)
         self._wrapped = wrapped
+        self._defaults: dict[str, Any] = {}
 
     @classmethod
     def _from_core(cls, core: ReplayCore, wrapped: httpx.BaseTransport) -> ReplayTransport:
         transport = cls.__new__(cls)
         transport._core = core
         transport._wrapped = wrapped
+        transport._defaults = {}
         return transport
 
     @property
@@ -294,14 +321,24 @@ class ReplayTransport(httpx.BaseTransport):
 
     @property
     def wrapped(self) -> httpx.BaseTransport:
-        if self._wrapped is None:
-            self._wrapped = httpx.HTTPTransport()
-        return self._wrapped
+        """The upstream transport (for an ``httpx`` request when none was given)."""
+        return self._wrapped if self._wrapped is not None else self._default_for(httpx)
+
+    def _default_for(self, flavor: ModuleType) -> httpx.BaseTransport:
+        transport = self._defaults.get(flavor.__name__)
+        if transport is None:
+            transport = self._defaults[flavor.__name__] = flavor.HTTPTransport()
+        return cast(httpx.BaseTransport, transport)
+
+    def _upstream(self, request: httpx.Request) -> httpx.BaseTransport:
+        if self._wrapped is not None:
+            return self._wrapped
+        return self._default_for(flavor_of(request))
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         core = self._core
         if core.mode is Mode.OFF:
-            return self.wrapped.handle_request(request)
+            return self._upstream(request).handle_request(request)
         request.read()
         live = core.live_request(request)
         hit = core.lookup(live)
@@ -310,7 +347,7 @@ class ReplayTransport(httpx.BaseTransport):
         if core.mode is Mode.REPLAY:
             raise core.miss(live)
 
-        upstream = self.wrapped.handle_request(request)
+        upstream = self._upstream(request).handle_request(request)
         streamed = core.passthrough_response(live, upstream, request, is_async=False)
         if streamed is not None:
             return streamed
@@ -319,21 +356,18 @@ class ReplayTransport(httpx.BaseTransport):
         finally:
             upstream.close()
         core.record(live, upstream, content)
-        return httpx.Response(
-            upstream.status_code,
-            headers=_decoded_headers(upstream),
-            content=content,
-            request=request,
-            extensions=upstream.extensions,
-        )
+        return _response(request, upstream, content=content)
 
     def close(self) -> None:
         if self._wrapped is not None:
             self._wrapped.close()
+        for transport in self._defaults.values():
+            transport.close()
 
 
 class AsyncReplayTransport(httpx.AsyncBaseTransport):
-    """The asyncio twin of :class:`ReplayTransport`, for :class:`httpx.AsyncClient`."""
+    """The asyncio twin of :class:`ReplayTransport`, for ``httpx.AsyncClient`` and
+    ``httpx2.AsyncClient``."""
 
     def __init__(
         self,
@@ -362,6 +396,7 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
         )
         self._core = _make_core(cassette, cassette_dir, config, options)
         self._wrapped = wrapped
+        self._defaults: dict[str, Any] = {}
 
     @classmethod
     def _from_core(
@@ -370,6 +405,7 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
         transport = cls.__new__(cls)
         transport._core = core
         transport._wrapped = wrapped
+        transport._defaults = {}
         return transport
 
     @property
@@ -382,14 +418,24 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
 
     @property
     def wrapped(self) -> httpx.AsyncBaseTransport:
-        if self._wrapped is None:
-            self._wrapped = httpx.AsyncHTTPTransport()
-        return self._wrapped
+        """The upstream transport (for an ``httpx`` request when none was given)."""
+        return self._wrapped if self._wrapped is not None else self._default_for(httpx)
+
+    def _default_for(self, flavor: ModuleType) -> httpx.AsyncBaseTransport:
+        transport = self._defaults.get(flavor.__name__)
+        if transport is None:
+            transport = self._defaults[flavor.__name__] = flavor.AsyncHTTPTransport()
+        return cast(httpx.AsyncBaseTransport, transport)
+
+    def _upstream(self, request: httpx.Request) -> httpx.AsyncBaseTransport:
+        if self._wrapped is not None:
+            return self._wrapped
+        return self._default_for(flavor_of(request))
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         core = self._core
         if core.mode is Mode.OFF:
-            return await self.wrapped.handle_async_request(request)
+            return await self._upstream(request).handle_async_request(request)
         await request.aread()
         live = core.live_request(request)
         hit = core.lookup(live)
@@ -398,7 +444,7 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
         if core.mode is Mode.REPLAY:
             raise core.miss(live)
 
-        upstream = await self.wrapped.handle_async_request(request)
+        upstream = await self._upstream(request).handle_async_request(request)
         streamed = core.passthrough_response(live, upstream, request, is_async=True)
         if streamed is not None:
             return streamed
@@ -407,14 +453,10 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
         finally:
             await upstream.aclose()
         core.record(live, upstream, content)
-        return httpx.Response(
-            upstream.status_code,
-            headers=_decoded_headers(upstream),
-            content=content,
-            request=request,
-            extensions=upstream.extensions,
-        )
+        return _response(request, upstream, content=content)
 
     async def aclose(self) -> None:
         if self._wrapped is not None:
             await self._wrapped.aclose()
+        for transport in self._defaults.values():
+            await transport.aclose()
