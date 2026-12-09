@@ -117,3 +117,43 @@ The OpenAI and Anthropic SDKs catch transport exceptions and raise
 `CassetteMissError` (with the diff) chained from the SDK's error. Tests should
 create SDK clients with `max_retries=0` so a miss fails immediately.
 
+## pytest cassette names
+
+`tests/unit/test_chat.py::TestChat::test_hello[gpt-4o]` is stored as
+`<cassette dir>/unit/test_chat/TestChat.test_hello[gpt-4o].yaml`: one folder
+per test file (without the leading `tests/`), so two files with the same test
+name never collide. Characters outside `[A-Za-z0-9_.,=+@[]-]` become `_`
+(Windows-safe); very long parametrize ids are cut to 120 characters plus a
+stable hash. Marker kwargs merge from module to class to function, the closest
+winning, and a test with only the marker gets the fixture automatically.
+
+## Relative cassette directories in pytest are relative to the rootdir
+
+So the same cassettes are used whichever directory pytest is started from. The
+Python API resolves relative directories against the current directory, like
+any other path.
+
+## Usage log and prune
+
+Every `replay` block that is not `off` appends its cassette's absolute path to
+the usage log, if one is configured (`usage_log=`, `LLM_REPLAY_USAGE_LOG`; the
+pytest plugin always sets `<cassette dir>/.llm-replay-used.txt`). The plugin
+deletes the old log at the start of each run, on the xdist controller only.
+`llm-replay prune` deletes cassettes missing from the log, after listing them
+and asking (`--yes` to skip, `--dry-run` to only list). It is only safe after a
+full test run; the help text and README say so.
+
+## CLI is an optional extra
+
+`typer` and `rich` are imported inside `build_app()`, so the core package keeps
+two runtime dependencies (httpx, pyyaml) and the `llm-replay` script prints an
+install hint instead of a traceback when the extra is missing. Stats and prune
+logic live in `stats.py` with no CLI imports, so they are usable from Python.
+
+## Prices
+
+`stats.DEFAULT_PRICES` is a small table of approximate list prices (USD per 1M
+tokens), longest-prefix matched against the recorded model name. Prices go
+stale, so `--prices file.yaml` replaces the table. Models with no price (local
+Ollama models, for example) count as $0 and are listed.
+

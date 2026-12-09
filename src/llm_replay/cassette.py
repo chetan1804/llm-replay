@@ -42,7 +42,7 @@ from typing import Any
 import httpx
 import yaml
 
-from .errors import CassetteFormatError
+from .errors import CassetteFormatError, CassetteMissError
 
 CASSETTE_VERSION = 1
 
@@ -419,6 +419,8 @@ class Cassette:
         self._discard_on_write = False
         self.recorded = 0
         self.replayed = 0
+        #: Errors raised for requests with no recorded match during this session.
+        self.misses: list[CassetteMissError] = []
 
     # -- loading and saving ------------------------------------------------
 
