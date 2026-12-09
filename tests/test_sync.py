@@ -136,6 +136,10 @@ def test_cassette_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert cassette_path("sub/a.yml", tmp_path) == str(tmp_path / "sub" / "a.yml")
     absolute = tmp_path / "abs.yaml"
     assert cassette_path(absolute, "ignored") == str(absolute)
+    assert cassette_path(str(absolute), "ignored") == str(absolute)
+    # A Path is a file path (relative to the cwd), never joined with the directory.
+    assert cassette_path(Path("here/c.yaml"), tmp_path) == str(Path("here/c.yaml"))
+    assert cassette_path(Path("here/c"), tmp_path) == str(Path("here/c")) + ".yaml"
     assert cassette_path("a") == str(Path("tests/cassettes/a.yaml"))
     monkeypatch.setenv("LLM_REPLAY_DIR", str(tmp_path / "env"))
     assert cassette_path("a") == str(tmp_path / "env" / "a.yaml")

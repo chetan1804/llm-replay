@@ -46,15 +46,21 @@ _CASSETTE_SUFFIXES = (".yaml", ".yml")
 def cassette_path(
     name: str | os.PathLike[str], cassette_dir: str | os.PathLike[str] | None = None
 ) -> str:
-    """Where cassette ``name`` lives: ``<cassette_dir>/<name>.yaml``.
+    """Where a cassette lives.
 
-    ``name`` may contain sub-directories and may already end in ``.yaml`` or
-    ``.yml``; an absolute path is used as it is.
+    * A **string** is a cassette *name* inside the cassette directory:
+      ``"chat"`` is ``<cassette_dir>/chat.yaml`` and ``"group/chat.yml"`` is
+      ``<cassette_dir>/group/chat.yml``.
+    * A :class:`~pathlib.Path` (any ``os.PathLike``) is a file path, used as it
+      is (relative paths are relative to the current directory).
+
+    ``.yaml`` is added when the name or path has no ``.yaml`` / ``.yml`` suffix.
+    An absolute string is also used as it is.
     """
     path = os.fspath(name)
     if not path.endswith(_CASSETTE_SUFFIXES):
         path += ".yaml"
-    if Path(path).is_absolute():
+    if isinstance(name, os.PathLike) or Path(path).is_absolute():
         return path
     return str(resolve_cassette_dir(cassette_dir) / path)
 
@@ -266,7 +272,8 @@ class ReplayTransport(httpx.BaseTransport):
     OpenAI and Anthropic SDKs): responses are built with the request's library.
 
     Args:
-        cassette: A :class:`Cassette`, or a cassette name / path (see :func:`cassette_path`).
+        cassette: A :class:`Cassette`, a cassette name (``str``, inside
+            ``cassette_dir``) or a file path (``Path``); see :func:`cassette_path`.
         wrapped: The transport used to reach upstream. Defaults to a plain
             ``HTTPTransport`` of the request's library, created only when needed.
         cassette_dir: Directory for cassette names. Defaults to ``LLM_REPLAY_DIR``

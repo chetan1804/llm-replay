@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an idea or a provider / SDK to support
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the testing situation that is hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+      description: An example of the API or behaviour you have in mind.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
