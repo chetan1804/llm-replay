@@ -1,0 +1,417 @@
+"""httpx transports that record and replay LLM API calls.
+
+Pass one to any httpx-based client yourself::
+
+    client = httpx.Client(transport=ReplayTransport("chat"))
+    openai = OpenAI(http_client=httpx.Client(transport=ReplayTransport("chat")))
+
+or let :func:`llm_replay.replay` install them for you on every httpx client.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .cassette import (
+    NOT_JSON,
+    Cassette,
+    Interaction,
+    RecordedRequest,
+    RecordedResponse,
+    encode_body,
+    extract_usage,
+    normalize_headers,
+    strip_hop_headers,
+)
+from .config import Matcher, Mode, ReplayConfig, resolve_cassette_dir
+from .errors import CassetteMissError
+from .matcher import RequestMatcher
+from .streaming import (
+    AsyncRecordingStream,
+    AsyncReplayStream,
+    RecordingStream,
+    ReplayStream,
+    detect_stream_format,
+    event_payloads,
+    join_events,
+    split_events,
+)
+
+_CASSETTE_SUFFIXES = (".yaml", ".yml")
+
+
+def cassette_path(
+    name: str | os.PathLike[str], cassette_dir: str | os.PathLike[str] | None = None
+) -> str:
+    """Where cassette ``name`` lives: ``<cassette_dir>/<name>.yaml``.
+
+    ``name`` may contain sub-directories and may already end in ``.yaml`` or
+    ``.yml``; an absolute path is used as it is.
+    """
+    path = os.fspath(name)
+    if not path.endswith(_CASSETTE_SUFFIXES):
+        path += ".yaml"
+    if Path(path).is_absolute():
+        return path
+    return str(resolve_cassette_dir(cassette_dir) / path)
+
+
+class ReplayCore:
+    """Mode logic shared by the sync and async transports for one cassette."""
+
+    def __init__(self, cassette: Cassette, config: ReplayConfig) -> None:
+        self.cassette = cassette
+        self.config = config
+        self.matcher = RequestMatcher(config.match_on, config.ignore_fields, config.matcher)
+        self.misses: list[CassetteMissError] = []
+        if config.mode is Mode.RECORD:
+            cassette.discard_on_write()
+
+    @property
+    def mode(self) -> Mode:
+        return self.config.mode
+
+    def live_request(self, request: httpx.Request) -> RecordedRequest:
+        """The request as it would be stored (scrubbed), for matching and recording."""
+        return self.config.scrubber.scrub_request(RecordedRequest.from_httpx(request))
+
+    def lookup(self, live: RecordedRequest) -> Interaction | None:
+        if self.mode is Mode.RECORD:
+            return None
+        return self.cassette.find(
+            lambda interaction: self.matcher.matches(live, interaction.request),
+            allow_repeats=self.config.allow_playback_repeats,
+        )
+
+    # -- misses ------------------------------------------------------------
+
+    def miss(self, live: RecordedRequest) -> CassetteMissError:
+        """Build (and remember) the error for a request with no recorded match."""
+        cassette = self.cassette
+        lines = [
+            f"llm-replay: no recorded response matches this request (mode: {self.mode.value})",
+            f"  cassette: {cassette.path} ({len(cassette)} interactions)",
+            f"  request:  {live.summary()}",
+            "",
+        ]
+        if not cassette.path.exists() and not cassette.interactions:
+            lines.append("The cassette file does not exist yet.")
+        elif not cassette.interactions:
+            lines.append("The cassette has no interactions.")
+        else:
+            matching = [
+                n
+                for n, i in enumerate(cassette.interactions)
+                if self.matcher.matches(live, i.request)
+            ]
+            if matching:
+                lines.append(
+                    f"A matching request is recorded {len(matching)} time(s) and every copy "
+                    "has already been replayed in this session. Record the extra call, or "
+                    "pass allow_playback_repeats=True to reuse the last response."
+                )
+            else:
+                found = self.matcher.closest(live, cassette.interactions)
+                if found is not None:
+                    index, closest = found
+                    differs = ", ".join(self.matcher.mismatched_fields(live, closest.request))
+                    lines += [
+                        f"Closest recorded request is #{index + 1} "
+                        f"({closest.request.summary()}); it differs in: {differs}",
+                        self.matcher.diff(live, closest.request),
+                    ]
+        lines += [
+            "",
+            "To record it, run with LLM_REPLAY_MODE=auto or record "
+            "(pytest: --llm-replay-mode=auto).",
+        ]
+        error = CassetteMissError(
+            "\n".join(lines), cassette_path=str(cassette.path), request_summary=live.summary()
+        )
+        self.misses.append(error)
+        return error
+
+    # -- replaying ---------------------------------------------------------
+
+    def replay_response(
+        self, interaction: Interaction, request: httpx.Request, *, is_async: bool
+    ) -> httpx.Response:
+        recorded = interaction.response
+        headers = recorded.replay_headers()
+        if recorded.stream is not None:
+            chunks = join_events(recorded.stream, recorded.stream_format or "sse")
+            stream: httpx.SyncByteStream | httpx.AsyncByteStream = (
+                AsyncReplayStream(chunks, self.config.chunk_delay)
+                if is_async
+                else ReplayStream(chunks, self.config.chunk_delay)
+            )
+            return httpx.Response(recorded.status, headers=headers, stream=stream, request=request)
+        return httpx.Response(
+            recorded.status, headers=headers, content=recorded.content(), request=request
+        )
+
+    # -- recording ---------------------------------------------------------
+
+    def record(self, live: RecordedRequest, upstream: httpx.Response, content: bytes) -> None:
+        """Save the upstream response for ``live`` (scrubbed) to the cassette."""
+        headers = strip_hop_headers(normalize_headers(upstream.headers.multi_items()))
+        stream_format = detect_stream_format(headers)
+        if stream_format is not None:
+            events = split_events(content, stream_format)
+            response = RecordedResponse(
+                upstream.status_code, headers, stream=events, stream_format=stream_format
+            )
+            payloads: Any = list(event_payloads(events, stream_format))
+        else:
+            body, encoding = encode_body(content, sort_keys=False)
+            response = RecordedResponse(
+                upstream.status_code, headers, body=body, body_encoding=encoding
+            )
+            parsed = response.json()
+            payloads = [] if parsed is NOT_JSON else [parsed]
+        request_json = live.json()
+        fallback_model = request_json.get("model") if isinstance(request_json, dict) else None
+        usage = extract_usage(payloads, fallback_model=fallback_model)
+        self.cassette.add(
+            Interaction(live, self.config.scrubber.scrub_response(response), usage=usage)
+        )
+
+    def passthrough_response(
+        self,
+        live: RecordedRequest,
+        upstream: httpx.Response,
+        request: httpx.Request,
+        *,
+        is_async: bool,
+    ) -> httpx.Response | None:
+        """For a streaming upstream response, a response that records as it streams."""
+        if detect_stream_format(normalize_headers(upstream.headers.multi_items())) is None:
+            return None
+
+        def on_complete(content: bytes) -> None:
+            self.record(live, upstream, content)
+
+        stream: httpx.SyncByteStream | httpx.AsyncByteStream = (
+            AsyncRecordingStream(upstream, on_complete)
+            if is_async
+            else RecordingStream(upstream, on_complete)
+        )
+        return httpx.Response(
+            upstream.status_code,
+            headers=_decoded_headers(upstream),
+            stream=stream,
+            request=request,
+            extensions=upstream.extensions,
+        )
+
+
+def _decoded_headers(upstream: httpx.Response) -> list[tuple[str, str]]:
+    """Upstream headers minus those that describe the (now decoded) wire encoding."""
+    hop = {"content-encoding", "content-length", "transfer-encoding"}
+    return [(k, v) for k, v in upstream.headers.multi_items() if k.lower() not in hop]
+
+
+def _make_core(
+    cassette: Cassette | str | os.PathLike[str],
+    cassette_dir: str | os.PathLike[str] | None,
+    config: ReplayConfig | None,
+    options: dict[str, Any],
+) -> ReplayCore:
+    if config is None:
+        config = ReplayConfig.build(**options)
+    elif options:
+        raise TypeError("pass either config= or individual options, not both")
+    if isinstance(cassette, Cassette):
+        return ReplayCore(cassette, config)
+    path = cassette_path(cassette, cassette_dir)
+    loaded = Cassette(path) if config.mode in (Mode.RECORD, Mode.OFF) else Cassette.load(path)
+    return ReplayCore(loaded, config)
+
+
+class ReplayTransport(httpx.BaseTransport):
+    """A sync httpx transport that records to and replays from a cassette.
+
+    Args:
+        cassette: A :class:`Cassette`, or a cassette name / path (see :func:`cassette_path`).
+        wrapped: The transport used to reach upstream. Defaults to a plain
+            :class:`httpx.HTTPTransport`, created only when a request needs it.
+        cassette_dir: Directory for cassette names. Defaults to ``LLM_REPLAY_DIR``
+            or ``tests/cassettes``.
+        config: A ready :class:`ReplayConfig` (instead of the keyword options).
+        mode, match_on, ignore_fields, matcher, scrub_headers, scrubbers,
+        scrub_api_keys, chunk_delay, allow_playback_repeats: see :func:`llm_replay.replay`.
+    """
+
+    def __init__(
+        self,
+        cassette: Cassette | str | os.PathLike[str],
+        *,
+        wrapped: httpx.BaseTransport | None = None,
+        cassette_dir: str | os.PathLike[str] | None = None,
+        config: ReplayConfig | None = None,
+        mode: Mode | str | None = None,
+        match_on: tuple[str, ...] | list[str] | None = None,
+        ignore_fields: tuple[str, ...] | list[str] | None = None,
+        matcher: Matcher | None = None,
+        **options: Any,
+    ) -> None:
+        options.update(
+            {
+                k: v
+                for k, v in {
+                    "mode": mode,
+                    "match_on": match_on,
+                    "ignore_fields": ignore_fields,
+                    "matcher": matcher,
+                }.items()
+                if v is not None
+            }
+        )
+        self._core = _make_core(cassette, cassette_dir, config, options)
+        self._wrapped = wrapped
+
+    @classmethod
+    def _from_core(cls, core: ReplayCore, wrapped: httpx.BaseTransport) -> ReplayTransport:
+        transport = cls.__new__(cls)
+        transport._core = core
+        transport._wrapped = wrapped
+        return transport
+
+    @property
+    def cassette(self) -> Cassette:
+        return self._core.cassette
+
+    @property
+    def mode(self) -> Mode:
+        return self._core.mode
+
+    @property
+    def wrapped(self) -> httpx.BaseTransport:
+        if self._wrapped is None:
+            self._wrapped = httpx.HTTPTransport()
+        return self._wrapped
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        core = self._core
+        if core.mode is Mode.OFF:
+            return self.wrapped.handle_request(request)
+        request.read()
+        live = core.live_request(request)
+        hit = core.lookup(live)
+        if hit is not None:
+            return core.replay_response(hit, request, is_async=False)
+        if core.mode is Mode.REPLAY:
+            raise core.miss(live)
+
+        upstream = self.wrapped.handle_request(request)
+        streamed = core.passthrough_response(live, upstream, request, is_async=False)
+        if streamed is not None:
+            return streamed
+        try:
+            content = upstream.read()
+        finally:
+            upstream.close()
+        core.record(live, upstream, content)
+        return httpx.Response(
+            upstream.status_code,
+            headers=_decoded_headers(upstream),
+            content=content,
+            request=request,
+            extensions=upstream.extensions,
+        )
+
+    def close(self) -> None:
+        if self._wrapped is not None:
+            self._wrapped.close()
+
+
+class AsyncReplayTransport(httpx.AsyncBaseTransport):
+    """The asyncio twin of :class:`ReplayTransport`, for :class:`httpx.AsyncClient`."""
+
+    def __init__(
+        self,
+        cassette: Cassette | str | os.PathLike[str],
+        *,
+        wrapped: httpx.AsyncBaseTransport | None = None,
+        cassette_dir: str | os.PathLike[str] | None = None,
+        config: ReplayConfig | None = None,
+        mode: Mode | str | None = None,
+        match_on: tuple[str, ...] | list[str] | None = None,
+        ignore_fields: tuple[str, ...] | list[str] | None = None,
+        matcher: Matcher | None = None,
+        **options: Any,
+    ) -> None:
+        options.update(
+            {
+                k: v
+                for k, v in {
+                    "mode": mode,
+                    "match_on": match_on,
+                    "ignore_fields": ignore_fields,
+                    "matcher": matcher,
+                }.items()
+                if v is not None
+            }
+        )
+        self._core = _make_core(cassette, cassette_dir, config, options)
+        self._wrapped = wrapped
+
+    @classmethod
+    def _from_core(
+        cls, core: ReplayCore, wrapped: httpx.AsyncBaseTransport
+    ) -> AsyncReplayTransport:
+        transport = cls.__new__(cls)
+        transport._core = core
+        transport._wrapped = wrapped
+        return transport
+
+    @property
+    def cassette(self) -> Cassette:
+        return self._core.cassette
+
+    @property
+    def mode(self) -> Mode:
+        return self._core.mode
+
+    @property
+    def wrapped(self) -> httpx.AsyncBaseTransport:
+        if self._wrapped is None:
+            self._wrapped = httpx.AsyncHTTPTransport()
+        return self._wrapped
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        core = self._core
+        if core.mode is Mode.OFF:
+            return await self.wrapped.handle_async_request(request)
+        await request.aread()
+        live = core.live_request(request)
+        hit = core.lookup(live)
+        if hit is not None:
+            return core.replay_response(hit, request, is_async=True)
+        if core.mode is Mode.REPLAY:
+            raise core.miss(live)
+
+        upstream = await self.wrapped.handle_async_request(request)
+        streamed = core.passthrough_response(live, upstream, request, is_async=True)
+        if streamed is not None:
+            return streamed
+        try:
+            content = await upstream.aread()
+        finally:
+            await upstream.aclose()
+        core.record(live, upstream, content)
+        return httpx.Response(
+            upstream.status_code,
+            headers=_decoded_headers(upstream),
+            content=content,
+            request=request,
+            extensions=upstream.extensions,
+        )
+
+    async def aclose(self) -> None:
+        if self._wrapped is not None:
+            await self._wrapped.aclose()
