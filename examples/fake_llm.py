@@ -10,14 +10,13 @@ chat API, streaming or not, by summarising the last user message.
 
 from __future__ import annotations
 
+import importlib
 import json
 import sys
+from types import ModuleType
 from typing import Any
 
-try:  # recent OpenAI / Anthropic SDKs use httpx2, older ones httpx
-    import httpx2 as sdk_httpx
-except ImportError:
-    import httpx as sdk_httpx  # type: ignore[no-redef]
+import httpx
 
 
 def _reply(body: dict[str, Any]) -> str:
@@ -144,28 +143,29 @@ def handle(request: Any) -> Any:
     elif path.endswith("/api/chat"):
         content_type, payload = _ollama(body, text)
     else:
-        return sdk_httpx.Response(404, json={"error": f"fake server has no {path}"})
-    module = (
-        sdk_httpx
-        if type(request).__module__.startswith(sdk_httpx.__name__)
-        else __import__("httpx")
-    )
+        return module.Response(404, json={"error": f"fake server has no {path}"})
     if isinstance(payload, bytes):
         return module.Response(200, headers={"content-type": content_type}, content=payload)
     return module.Response(200, json=payload)
 
 
-def fake_http_client() -> Any:
-    """An HTTP client for the OpenAI / Anthropic SDKs that talks to the fake server."""
-    return sdk_httpx.Client(transport=sdk_httpx.MockTransport(handle))
+def _http_library(sdk: ModuleType) -> Any:
+    """Recent OpenAI / Anthropic SDKs are built on httpx2, older ones on httpx."""
+    base = importlib.import_module(f"{sdk.__name__}._base_client")
+    return getattr(base, "httpx2", httpx)
 
 
-def fake_async_http_client() -> Any:
-    return sdk_httpx.AsyncClient(transport=sdk_httpx.MockTransport(handle))
+def fake_http_client(sdk: ModuleType) -> Any:
+    """An HTTP client for ``sdk`` (the openai or anthropic module) that talks to the fake."""
+    library = _http_library(sdk)
+    return library.Client(transport=library.MockTransport(handle))
 
 
-def fake_httpx_client() -> Any:
+def fake_async_http_client(sdk: ModuleType) -> Any:
+    library = _http_library(sdk)
+    return library.AsyncClient(transport=library.MockTransport(handle))
+
+
+def fake_httpx_client() -> httpx.Client:
     """A plain ``httpx.Client`` that talks to the fake server (for raw httpx calls)."""
-    import httpx
-
     return httpx.Client(transport=httpx.MockTransport(handle))

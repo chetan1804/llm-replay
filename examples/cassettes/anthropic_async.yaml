@@ -16,7 +16,7 @@ interactions:
               "role": "user"
             }
           ],
-          "model": "claude-3-5-haiku-latest"
+          "model": "claude-haiku-4-5"
         }
     response:
       status: 200
@@ -27,7 +27,7 @@ interactions:
           "id": "msg_fake",
           "type": "message",
           "role": "assistant",
-          "model": "claude-3-5-haiku-latest",
+          "model": "claude-haiku-4-5",
           "content": [
             {
               "type": "text",
@@ -42,8 +42,8 @@ interactions:
           }
         }
     usage:
-      model: claude-3-5-haiku-latest
+      model: claude-haiku-4-5
       input_tokens: 25
       output_tokens: 12
       total_tokens: 37
-    recorded_at: '2026-12-09T07:16:36.043525+00:00'
+    recorded_at: '2026-12-09T07:18:55.257983+00:00'

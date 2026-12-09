@@ -20,7 +20,7 @@ from fake_llm import fake_async_http_client, fake_http_client
 from llm_replay import replay
 
 CASSETTES = Path(__file__).parent / "cassettes"
-MODEL = "claude-3-5-haiku-latest"
+MODEL = "claude-haiku-4-5"
 MESSAGES = [{"role": "user", "content": "Name one benefit of deterministic tests."}]
 LIVE = "--live" in sys.argv
 MODE = "record" if LIVE else None
@@ -31,7 +31,7 @@ def sync_calls() -> None:
     client = (
         anthropic.Anthropic()
         if LIVE
-        else anthropic.Anthropic(api_key="sk-ant-fake", http_client=fake_http_client())
+        else anthropic.Anthropic(api_key="sk-ant-fake", http_client=fake_http_client(anthropic))
     )
     message = client.messages.create(model=MODEL, max_tokens=100, messages=MESSAGES)
     block = message.content[0]
@@ -49,7 +49,9 @@ async def async_call() -> None:
     client = (
         anthropic.AsyncAnthropic()
         if LIVE
-        else anthropic.AsyncAnthropic(api_key="sk-ant-fake", http_client=fake_async_http_client())
+        else anthropic.AsyncAnthropic(
+            api_key="sk-ant-fake", http_client=fake_async_http_client(anthropic)
+        )
     )
     message = await client.messages.create(model=MODEL, max_tokens=100, messages=MESSAGES)
     block = message.content[0]

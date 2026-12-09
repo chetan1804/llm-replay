@@ -3,12 +3,14 @@
 No test here reaches the network: recording goes to ``FakeLLM`` through a
 ``MockTransport``, and replay never calls upstream at all. Recent SDKs send
 through ``httpx2`` (an httpx fork with the same API) and refuse plain httpx
-clients, so ``sdk_httpx`` is whichever library the installed SDKs use.
+clients, so each SDK gets a client of the library it is built on.
 """
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
+from typing import Any
 
 import anthropic
 import httpx
@@ -18,10 +20,15 @@ from fakes import ANTHROPIC_MODEL, OPENAI_MODEL, FakeLLM
 
 from llm_replay import Cassette, CassetteMissError, replay
 
-try:
-    import httpx2 as sdk_httpx
-except ImportError:  # older SDKs use httpx itself
-    sdk_httpx = httpx  # type: ignore[no-redef]
+
+def _http_library(sdk: Any) -> Any:
+    """httpx2 for SDKs built on it (openai>=3, anthropic>=2), else httpx."""
+    base = importlib.import_module(f"{sdk.__name__}._base_client")
+    return getattr(base, "httpx2", httpx)
+
+
+openai_httpx = _http_library(openai)
+anthropic_httpx = _http_library(anthropic)
 
 OPENAI_KEY = "sk-proj-TestKeyThatMustNeverBeWritten000000"
 ANTHROPIC_KEY = "sk-ant-api03-TestKeyThatMustNeverBeWritten000"
@@ -31,7 +38,7 @@ MESSAGES = [{"role": "user", "content": "Say hello"}]
 def _openai(fake: FakeLLM, **kwargs: object) -> openai.OpenAI:
     return openai.OpenAI(
         api_key=OPENAI_KEY,
-        http_client=sdk_httpx.Client(transport=fake.transport_for(sdk_httpx)),
+        http_client=openai_httpx.Client(transport=fake.transport_for(openai_httpx)),
         max_retries=0,
         **kwargs,  # type: ignore[arg-type]
     )
@@ -40,7 +47,7 @@ def _openai(fake: FakeLLM, **kwargs: object) -> openai.OpenAI:
 def _anthropic(fake: FakeLLM) -> anthropic.Anthropic:
     return anthropic.Anthropic(
         api_key=ANTHROPIC_KEY,
-        http_client=sdk_httpx.Client(transport=fake.transport_for(sdk_httpx)),
+        http_client=anthropic_httpx.Client(transport=fake.transport_for(anthropic_httpx)),
         max_retries=0,
     )
 
@@ -89,7 +96,7 @@ def test_openai_streaming(fake: FakeLLM, cassette_dir: Path) -> None:
 async def test_openai_async(fake: FakeLLM, cassette_dir: Path) -> None:
     client = openai.AsyncOpenAI(
         api_key=OPENAI_KEY,
-        http_client=sdk_httpx.AsyncClient(transport=fake.transport_for(sdk_httpx)),
+        http_client=openai_httpx.AsyncClient(transport=fake.transport_for(openai_httpx)),
         max_retries=0,
     )
     results = []
@@ -201,7 +208,7 @@ def test_anthropic_streaming_helper(fake: FakeLLM, cassette_dir: Path) -> None:
 async def test_anthropic_async(fake: FakeLLM, cassette_dir: Path) -> None:
     client = anthropic.AsyncAnthropic(
         api_key=ANTHROPIC_KEY,
-        http_client=sdk_httpx.AsyncClient(transport=fake.transport_for(sdk_httpx)),
+        http_client=anthropic_httpx.AsyncClient(transport=fake.transport_for(anthropic_httpx)),
         max_retries=0,
     )
     results = []

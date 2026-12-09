@@ -35,7 +35,7 @@ def main() -> None:
         openai.OpenAI(base_url=f"{OLLAMA}/v1", api_key="ollama")
         if live
         else openai.OpenAI(
-            base_url=f"{OLLAMA}/v1", api_key="ollama", http_client=fake_http_client()
+            base_url=f"{OLLAMA}/v1", api_key="ollama", http_client=fake_http_client(openai)
         )
     )
     raw = httpx.Client(base_url=OLLAMA) if live else fake_httpx_client()

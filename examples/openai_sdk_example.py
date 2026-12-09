@@ -31,7 +31,7 @@ def main() -> None:
     client = (
         openai.OpenAI()
         if live
-        else openai.OpenAI(api_key="sk-fake", http_client=fake_http_client())
+        else openai.OpenAI(api_key="sk-fake", http_client=fake_http_client(openai))
     )
 
     start = time.perf_counter()

@@ -5,7 +5,7 @@
     pytest examples/test_with_pytest.py --llm-replay-mode=replay
         What CI runs: never calls an API; a missing cassette fails the test.
 
-In a real project you would drop the `fake_http_client()` and the
+In a real project you would drop the `fake_http_client(openai)` and the
 `cassette_dir` marker below: your client talks to the real API on the first
 run, and cassettes go to tests/cassettes/<test file>/<test name>.yaml.
 """
@@ -37,7 +37,7 @@ def summarise(client: openai.OpenAI, text: str) -> str:
 @pytest.fixture
 def client() -> openai.OpenAI:
     # max_retries=0: a cassette miss fails at once instead of being retried.
-    return openai.OpenAI(api_key="sk-fake", http_client=fake_http_client(), max_retries=0)
+    return openai.OpenAI(api_key="sk-fake", http_client=fake_http_client(openai), max_retries=0)
 
 
 def test_summary_mentions_the_cat(llm_replay: Cassette, client: openai.OpenAI) -> None:
