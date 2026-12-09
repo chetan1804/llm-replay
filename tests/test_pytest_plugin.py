@@ -64,7 +64,7 @@ def test_auto_then_replay(pytester: pytest.Pytester, cassettes: Path) -> None:
     _write(pytester)
     result = pytester.runpytest("-q")
     result.assert_outcomes(passed=5)
-    names = sorted(str(p.relative_to(cassettes)) for p in cassettes.rglob("*.yaml"))
+    names = sorted(p.relative_to(cassettes).as_posix() for p in cassettes.rglob("*.yaml"))
     assert names == [
         "shared/custom.yaml",
         "test_llm/TestGroup.test_method.yaml",

@@ -14,7 +14,7 @@ import httpx
 from llm_replay._compat import flavor_of
 
 OPENAI_MODEL = "gpt-4o-mini"
-ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
+ANTHROPIC_MODEL = "claude-haiku-4-5"
 
 
 def sse(events: list[dict[str, Any] | str], *, named: bool = False) -> bytes:
