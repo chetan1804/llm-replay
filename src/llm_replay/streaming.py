@@ -110,16 +110,24 @@ class RecordingStream(httpx.SyncByteStream):
         return self._iterator
 
     def __iter__(self) -> Iterator[bytes]:
-        for chunk in self._chunks():
-            self._buffer.extend(chunk)
-            yield chunk
+        try:
+            for chunk in self._chunks():
+                self._buffer.extend(chunk)
+                yield chunk
+        except Exception:
+            self._finished = True  # an incomplete stream is never recorded
+            raise
         self._finish()
 
     def close(self) -> None:
         try:
             if not self._finished:
-                for chunk in self._chunks():
-                    self._buffer.extend(chunk)
+                try:
+                    for chunk in self._chunks():
+                        self._buffer.extend(chunk)
+                except Exception:
+                    self._finished = True
+                    raise
                 self._finish()
         finally:
             self._upstream.close()
@@ -146,16 +154,24 @@ class AsyncRecordingStream(httpx.AsyncByteStream):
         return self._iterator
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        async for chunk in self._chunks():
-            self._buffer.extend(chunk)
-            yield chunk
+        try:
+            async for chunk in self._chunks():
+                self._buffer.extend(chunk)
+                yield chunk
+        except Exception:
+            self._finished = True  # an incomplete stream is never recorded
+            raise
         self._finish()
 
     async def aclose(self) -> None:
         try:
             if not self._finished:
-                async for chunk in self._chunks():
-                    self._buffer.extend(chunk)
+                try:
+                    async for chunk in self._chunks():
+                        self._buffer.extend(chunk)
+                except Exception:
+                    self._finished = True
+                    raise
                 self._finish()
         finally:
             await self._upstream.aclose()

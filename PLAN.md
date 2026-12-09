@@ -9,7 +9,7 @@ green, then a conventional commit.
   - `matcher.py` (normalised JSON body, method + host + path + body)
   - `transport.py`: `ReplayTransport` (sync), auto mode
   - `api.py`: `replay()` decorator / context manager, httpx patching
-- [ ] **M2 — async transport + streaming**
+- [x] **M2 — async transport + streaming**
   - `AsyncReplayTransport`, `async with replay()`, async decorator
   - `streaming.py`: SSE / NDJSON capture while streaming, replay as a real stream,
     optional chunk delay; token usage extraction for streams

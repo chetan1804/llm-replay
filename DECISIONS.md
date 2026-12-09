@@ -58,3 +58,18 @@ file in the same directory and atomically renaming it. A per-path re-entrant
 lock serialises writers in one process; nothing awaits while holding it, so the
 same lock is safe for asyncio tasks.
 
+## Streams are recorded as events, passed through live
+
+While recording, a streamed response (`text/event-stream`, or NDJSON for
+Ollama's native API) is handed to your code chunk by chunk and copied on the
+side, so streaming code behaves exactly as against the real API. The copy is
+split into events (SSE, on blank lines) or lines (NDJSON) and stored one per
+list entry, which keeps the cassette readable and gives replay a natural chunk
+boundary. Line endings are normalised to `\n`.
+
+- If your code closes a stream early, the remainder is read on close, so the
+  cassette always holds a complete, replayable stream.
+- If upstream fails mid-stream, nothing is recorded.
+- On replay every event is one chunk; `chunk_delay` sleeps between chunks
+  (`time.sleep` / `asyncio.sleep`), default 0.
+
