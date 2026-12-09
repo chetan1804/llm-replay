@@ -199,3 +199,19 @@ OpenAI, Anthropic and Ollama APIs, so `python examples/<name>.py` works with no
 key and no cost; `--live` records against the real service instead. The
 cassettes the examples produce are committed so readers can see the format.
 
+## Cassette names versus paths
+
+A `str` is a cassette *name* resolved inside the cassette directory
+(`"group/chat"` is `tests/cassettes/group/chat.yaml`); a `pathlib.Path` is a
+file path used as is. Without this rule, `"examples/cassettes/chat.yaml"` was
+silently treated as a name and looked up under `tests/cassettes`. Absolute
+strings are also used as is. `.yaml` is appended when there is no `.yaml` /
+`.yml` suffix.
+
+## LiteLLM is supported through httpx, not tested directly
+
+LiteLLM is a large dependency with frequent releases; the test suite does not
+install it. Its OpenAI and Anthropic paths go through those SDKs and its other
+providers through httpx, all of which are covered. The README says so and
+notes that LiteLLM's optional aiohttp transport is not intercepted.
+

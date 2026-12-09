@@ -21,6 +21,6 @@ green, then a conventional commit.
 - [x] **M4 — pytest plugin + CLI**
   - `llm_replay` fixture, `--llm-replay-mode`, `--llm-replay-dir`, marker, usage log
   - `llm-replay stats | prune | show`
-- [ ] **M5 — SDK integration tests, examples, docs, CI, release**
+- [x] **M5 — SDK integration tests, examples, docs, CI, release**
   - openai / anthropic SDK tests over mock transports, Ollama-style base_url
   - examples/, README, CONTRIBUTING, CHANGELOG, GitHub workflows and templates

@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not record, replay or match as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **remove API keys and private prompts** from anything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest test or script that shows the problem.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      description: The full traceback, including any CassetteMissError diff.
+      render: text
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [auto, replay, record, "off", not sure]
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "Output of: python -c \"import llm_replay, httpx, sys; print(llm_replay.__version__, httpx.__version__, sys.version)\" plus your SDK (openai / anthropic / litellm) version"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system

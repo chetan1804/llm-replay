@@ -182,7 +182,8 @@ class replay:
         async def test_chat(): ...
 
     Args:
-        name: Cassette name (``<cassette_dir>/<name>.yaml``) or path.
+        name: Cassette name: a ``str`` is ``<cassette_dir>/<name>.yaml``; a
+            ``Path`` is used as a file path.
         mode: ``record``, ``replay``, ``auto`` or ``off``. Defaults to
             ``LLM_REPLAY_MODE``, then ``auto``.
         cassette_dir: Directory for cassettes. Defaults to ``LLM_REPLAY_DIR``,
