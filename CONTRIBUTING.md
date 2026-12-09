@@ -7,7 +7,7 @@ Thanks for helping. Bug reports, docs fixes and features are all welcome.
 You need [uv](https://docs.astral.sh/uv/). Then:
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/llm-replay
+git clone https://github.com/chetan1804/llm-replay
 cd llm-replay
 uv sync                      # creates .venv with the package and dev tools
 ```
