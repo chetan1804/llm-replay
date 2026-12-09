@@ -227,3 +227,4 @@ __marimo__/
 # llm-replay
 .llm-replay-used.txt
 .DS_Store
+project_prompt.txt
