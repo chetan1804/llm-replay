@@ -5,8 +5,8 @@ description = "Record LLM API calls once, replay them forever. Fast, determinist
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "YOUR_GITHUB_USERNAME" }]
-maintainers = [{ name = "YOUR_GITHUB_USERNAME" }]
+authors = [{ name = "chetan1804" }]
+maintainers = [{ name = "chetan1804" }]
 requires-python = ">=3.10"
 dependencies = [
     "httpx>=0.25,<1",
@@ -37,10 +37,10 @@ classifiers = [
 cli = ["typer>=0.12", "rich>=13"]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_GITHUB_USERNAME/llm-replay"
-Repository = "https://github.com/YOUR_GITHUB_USERNAME/llm-replay"
-Issues = "https://github.com/YOUR_GITHUB_USERNAME/llm-replay/issues"
-Changelog = "https://github.com/YOUR_GITHUB_USERNAME/llm-replay/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/chetan1804/llm-replay"
+Repository = "https://github.com/chetan1804/llm-replay"
+Issues = "https://github.com/chetan1804/llm-replay/issues"
+Changelog = "https://github.com/chetan1804/llm-replay/blob/main/CHANGELOG.md"
 
 [project.scripts]
 llm-replay = "llm_replay.cli:main"

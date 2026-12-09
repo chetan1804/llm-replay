@@ -35,5 +35,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `llm-replay` CLI (`[cli]` extra): `stats` (tokens and estimated USD saved per
   run), `prune` (delete unused cassettes) and `show`.
 
-[Unreleased]: https://github.com/YOUR_GITHUB_USERNAME/llm-replay/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/YOUR_GITHUB_USERNAME/llm-replay/releases/tag/v0.1.0
+[Unreleased]: https://github.com/chetan1804/llm-replay/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/chetan1804/llm-replay/releases/tag/v0.1.0

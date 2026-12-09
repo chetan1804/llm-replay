@@ -1,6 +1,6 @@
 # llm-replay
 
-[![CI](https://github.com/YOUR_GITHUB_USERNAME/llm-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_GITHUB_USERNAME/llm-replay/actions/workflows/ci.yml)
+[![CI](https://github.com/chetan1804/llm-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/chetan1804/llm-replay/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/llm-replay.svg)](https://pypi.org/project/llm-replay/)
 [![Python](https://img.shields.io/pypi/pyversions/llm-replay.svg)](https://pypi.org/project/llm-replay/)
 [![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-brightgreen.svg)](#contributing)
@@ -30,13 +30,13 @@ def test_summary():
 
 ## Why
 
-| Your test suite with 40 LLM calls | Calling the API | Replaying with llm-replay |
-| --- | --- | --- |
-| Time spent in LLM calls | ~40–80 s (at 1–2 s per call) | **~0.06 s** (measured: 1.5 ms per call) |
-| Cost per CI run | real tokens, every push | **$0** |
-| Deterministic | no: outputs drift, tests flake | **yes**: same bytes every run |
-| Needs an API key in CI | yes | **no** |
-| Works offline / on forks | no | **yes** |
+| Your test suite with 40 LLM calls | Calling the API                | Replaying with llm-replay               |
+| --------------------------------- | ------------------------------ | --------------------------------------- |
+| Time spent in LLM calls           | ~40–80 s (at 1–2 s per call)   | **~0.06 s** (measured: 1.5 ms per call) |
+| Cost per CI run                   | real tokens, every push        | **$0**                                  |
+| Deterministic                     | no: outputs drift, tests flake | **yes**: same bytes every run           |
+| Needs an API key in CI            | yes                            | **no**                                  |
+| Works offline / on forks          | no                             | **yes**                                 |
 
 The replay column was measured on a laptop with the OpenAI SDK
 (`40 × chat.completions.create`, 1.5 ms each). The live column assumes 1–2 s per
@@ -84,18 +84,18 @@ print(cassette.recorded, cassette.replayed)
 async def classify(ticket): ...                       # ...and async ones
 ```
 
-A string is a cassette *name* inside the cassette directory (`tests/cassettes`
+A string is a cassette _name_ inside the cassette directory (`tests/cassettes`
 by default, or `cassette_dir=` / `LLM_REPLAY_DIR`); a `pathlib.Path` is used as
 a file path: `replay(Path("fixtures/chat.yaml"))`.
 
 ## Modes
 
-| Mode | Matching request recorded | Not recorded | Use it for |
-| --- | --- | --- | --- |
-| `auto` *(default)* | replay | call upstream and record | local development |
-| `replay` | replay | raise `CassetteMissError` with a diff | **CI** |
-| `record` | call upstream again | call upstream and record | refreshing cassettes after a prompt change |
-| `off` | call upstream, write nothing | call upstream, write nothing | debugging against the live API |
+| Mode               | Matching request recorded    | Not recorded                          | Use it for                                 |
+| ------------------ | ---------------------------- | ------------------------------------- | ------------------------------------------ |
+| `auto` _(default)_ | replay                       | call upstream and record              | local development                          |
+| `replay`           | replay                       | raise `CassetteMissError` with a diff | **CI**                                     |
+| `record`           | call upstream again          | call upstream and record              | refreshing cassettes after a prompt change |
+| `off`              | call upstream, write nothing | call upstream, write nothing          | debugging against the live API             |
 
 Set the mode with an argument (`replay("x", mode="replay")`), the
 `LLM_REPLAY_MODE` environment variable, or in pytest with `--llm-replay-mode`.
@@ -141,12 +141,12 @@ By default two requests match when their **method**, **host** (including the
 port), **path** and **JSON body** are equal. JSON is compared structurally, so
 key order and whitespace never matter. These body fields are ignored:
 
-| Ignored by default | Why |
-| --- | --- |
-| `user`, `metadata` | per-user / per-run tags |
-| `request_id`, `idempotency_key` | random per call |
-| `stream_options` | `include_usage` does not change the answer |
-| `seed` **when null** | `seed: null` is the same as no seed; a real seed still has to match |
+| Ignored by default              | Why                                                                 |
+| ------------------------------- | ------------------------------------------------------------------- |
+| `user`, `metadata`              | per-user / per-run tags                                             |
+| `request_id`, `idempotency_key` | random per call                                                     |
+| `stream_options`                | `include_usage` does not change the answer                          |
+| `seed` **when null**            | `seed: null` is the same as no seed; a real seed still has to match |
 
 Change it per cassette:
 
@@ -161,12 +161,12 @@ replay(
 )
 ```
 
-* `match_on` accepts `method`, `scheme`, `host`, `path`, `query`, `body` and
+- `match_on` accepts `method`, `scheme`, `host`, `path`, `query`, `body` and
   `headers` (volatile headers such as `user-agent` and `x-stainless-*` are always
   skipped).
-* `ignore_fields` replaces the defaults; `name=null` ignores a field only when
+- `ignore_fields` replaces the defaults; `name=null` ignores a field only when
   it is null.
-* `matcher(live, recorded) -> bool` runs in addition to `match_on`. Pass
+- `matcher(live, recorded) -> bool` runs in addition to `match_on`. Pass
   `match_on=()` to rely on it alone. Both arguments are `RecordedRequest`s with
   `.method`, `.url`, `.host`, `.path`, `.query`, `.headers`, `.body` and `.json()`.
 
@@ -182,15 +182,15 @@ Streaming responses work unchanged: `stream=True` in the OpenAI SDK,
 `client.messages.stream(...)` in the Anthropic SDK, `client.stream(...)` in
 httpx, sync or async.
 
-* **While recording**, the stream is passed to your code chunk by chunk as it
+- **While recording**, the stream is passed to your code chunk by chunk as it
   arrives (no buffering) and copied on the side.
-* **In the cassette**, a stream is a list of events, one per Server-Sent Event
+- **In the cassette**, a stream is a list of events, one per Server-Sent Event
   (OpenAI `data:` lines, Anthropic `event:` + `data:` pairs) or per NDJSON line
   (Ollama's native API). Readable, and diffable in review.
-* **On replay**, each event is yielded as its own chunk, so SDK stream parsers
+- **On replay**, each event is yielded as its own chunk, so SDK stream parsers
   see a real stream. Add `chunk_delay=0.05` to space chunks out, for example to
   test a UI that renders tokens as they arrive.
-* If your code stops reading early, the rest of the stream is still read and
+- If your code stops reading early, the rest of the stream is still read and
   recorded, so the cassette is always replayable. If upstream fails mid-stream,
   nothing is recorded.
 
@@ -198,14 +198,14 @@ httpx, sync or async.
 
 Before anything is written:
 
-* **Headers are dropped**: `authorization`, `x-api-key`, `api-key`,
+- **Headers are dropped**: `authorization`, `x-api-key`, `api-key`,
   `openai-organization`, `openai-project`, `anthropic-organization-id`,
   `cookie`, `set-cookie`, `proxy-authorization`, `x-goog-api-key`.
-* **API-key shapes are redacted** wherever they appear (bodies, URLs, stream
+- **API-key shapes are redacted** wherever they appear (bodies, URLs, stream
   events, other headers): `sk-…`, `sk-ant-…`, `AIza…`, `gsk_…`, `hf_…`, `xai-…`,
   `Bearer …`.
-* **Query parameters** `key`, `api_key`, `api-key` and `token` become `REDACTED`.
-* **Your own patterns** apply to bodies and URLs as well:
+- **Query parameters** `key`, `api_key`, `api-key` and `token` become `REDACTED`.
+- **Your own patterns** apply to bodies and URLs as well:
 
 ```python
 replay("support_bot", scrubbers=[(r"\b\d{3}-\d{2}-\d{4}\b", "XXX-XX-XXXX")])
@@ -229,7 +229,7 @@ interactions:
       headers:
         accept: application/json
         content-type: application/json
-        anthropic-version: '2026-10-21'
+        anthropic-version: "2026-10-21"
       body: |-
         {
           "max_tokens": 100,
@@ -260,7 +260,7 @@ interactions:
       input_tokens: 25
       output_tokens: 12
       total_tokens: 37
-    recorded_at: '2026-12-09T10:12:31.511077+00:00'
+    recorded_at: "2026-12-09T10:12:31.511077+00:00"
 ```
 
 JSON bodies are pretty-printed (request keys sorted), binary bodies are base64,
@@ -291,11 +291,11 @@ pytestmark = pytest.mark.llm_replay(chunk_delay=0)   # module or class level; th
 Cassettes are named after the test: `tests/unit/test_chat.py::TestBot::test_hi[gpt-4o]`
 becomes `tests/cassettes/unit/test_chat/TestBot.test_hi[gpt-4o].yaml`.
 
-| Option | ini key | Env var | Default |
-| --- | --- | --- | --- |
-| `--llm-replay-mode` | `llm_replay_mode` | `LLM_REPLAY_MODE` | `auto` |
-| `--llm-replay-dir` | `llm_replay_dir` | `LLM_REPLAY_DIR` | `tests/cassettes` (relative to the rootdir) |
-| `--llm-replay-usage-log` | | | `<dir>/.llm-replay-used.txt` |
+| Option                   | ini key           | Env var           | Default                                     |
+| ------------------------ | ----------------- | ----------------- | ------------------------------------------- |
+| `--llm-replay-mode`      | `llm_replay_mode` | `LLM_REPLAY_MODE` | `auto`                                      |
+| `--llm-replay-dir`       | `llm_replay_dir`  | `LLM_REPLAY_DIR`  | `tests/cassettes` (relative to the rootdir) |
+| `--llm-replay-usage-log` |                   |                   | `<dir>/.llm-replay-used.txt`                |
 
 Mode precedence: `--llm-replay-mode`, then the marker's `mode`, then
 `LLM_REPLAY_MODE`, then the ini key.
@@ -369,25 +369,25 @@ No price for: llama3.2 (counted as $0; pass --prices to add them).
 
 (The example cassettes hold tiny prompts; a real suite's totals are larger.)
 
-| Command | What it does |
-| --- | --- |
+| Command                                                  | What it does                                                                                                                                                               |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `llm-replay stats [DIR] [--prices prices.yaml] [--json]` | cassettes, calls, tokens and the estimated USD each CI run saves. The built-in price table is approximate; `--prices` takes `model: [input, output]` in USD per 1M tokens. |
-| `llm-replay prune [DIR] [--dry-run] [--yes]` | delete cassettes no test used. The pytest plugin logs every cassette it opens; run the **full** suite first, or other cassettes look unused. |
-| `llm-replay show CASSETTE [--bodies]` | list a cassette's interactions, optionally with bodies and stream events |
+| `llm-replay prune [DIR] [--dry-run] [--yes]`             | delete cassettes no test used. The pytest plugin logs every cassette it opens; run the **full** suite first, or other cassettes look unused.                               |
+| `llm-replay show CASSETTE [--bodies]`                    | list a cassette's interactions, optionally with bodies and stream events                                                                                                   |
 
 ## How it compares
 
-| | llm-replay | vcrpy | pytest-recording | Mocking by hand |
-| --- | --- | --- | --- | --- |
-| Records real responses | yes | yes | yes (uses vcrpy) | no, you write fakes |
-| Understands JSON bodies when matching | yes: structural, with ignored fields | raw body bytes, opt-in | same as vcrpy | n/a |
-| Ignores volatile LLM fields (`user`, `metadata`, `stream_options`...) | by default | custom matcher needed | custom matcher needed | n/a |
-| SSE / NDJSON streaming | event by event, replayed as a real stream | stored as one body | same as vcrpy | hand-written chunks |
-| Duplicate identical calls | ordered playback | ordered playback (with `allow_playback_repeats` option) | same as vcrpy | manual |
-| Secrets scrubbed by default | headers, key patterns, query params | opt-in filters | opt-in filters | n/a |
-| Token usage and cost report | yes (`llm-replay stats`) | no | no | no |
-| HTTP libraries | httpx and httpx2 (used by current OpenAI / Anthropic SDKs) | requests, aiohttp, httpx and more | same as vcrpy | any |
-| Stays in sync with the real API | re-record with one flag | re-record | re-record | drifts silently |
+|                                                                       | llm-replay                                                 | vcrpy                                                   | pytest-recording      | Mocking by hand     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- | --------------------- | ------------------- |
+| Records real responses                                                | yes                                                        | yes                                                     | yes (uses vcrpy)      | no, you write fakes |
+| Understands JSON bodies when matching                                 | yes: structural, with ignored fields                       | raw body bytes, opt-in                                  | same as vcrpy         | n/a                 |
+| Ignores volatile LLM fields (`user`, `metadata`, `stream_options`...) | by default                                                 | custom matcher needed                                   | custom matcher needed | n/a                 |
+| SSE / NDJSON streaming                                                | event by event, replayed as a real stream                  | stored as one body                                      | same as vcrpy         | hand-written chunks |
+| Duplicate identical calls                                             | ordered playback                                           | ordered playback (with `allow_playback_repeats` option) | same as vcrpy         | manual              |
+| Secrets scrubbed by default                                           | headers, key patterns, query params                        | opt-in filters                                          | opt-in filters        | n/a                 |
+| Token usage and cost report                                           | yes (`llm-replay stats`)                                   | no                                                      | no                    | no                  |
+| HTTP libraries                                                        | httpx and httpx2 (used by current OpenAI / Anthropic SDKs) | requests, aiohttp, httpx and more                       | same as vcrpy         | any                 |
+| Stays in sync with the real API                                       | re-record with one flag                                    | re-record                                               | re-record             | drifts silently     |
 
 Pick **vcrpy / pytest-recording** if most of your HTTP traffic is not LLM calls
 or goes through `requests` or `aiohttp`. Pick **llm-replay** when the calls that
@@ -435,14 +435,14 @@ on `("method", "host", "path")` for those calls.
 
 ## Roadmap
 
-* Matching helpers for multipart uploads (audio, files) and image inputs
-* `llm-replay diff` to compare a re-recorded cassette with the committed one
-* A "new episodes" mode: replay what exists, record only new calls, fail on changed calls
-* WebSocket support (OpenAI Realtime API)
-* aiohttp transport support
-* Cassette compaction (deduplicate identical interactions across cassettes)
+- Matching helpers for multipart uploads (audio, files) and image inputs
+- `llm-replay diff` to compare a re-recorded cassette with the committed one
+- A "new episodes" mode: replay what exists, record only new calls, fail on changed calls
+- WebSocket support (OpenAI Realtime API)
+- aiohttp transport support
+- Cassette compaction (deduplicate identical interactions across cassettes)
 
-Have a use case? [Open an issue](https://github.com/YOUR_GITHUB_USERNAME/llm-replay/issues).
+Have a use case? [Open an issue](https://github.com/chetan1804/llm-replay/issues).
 
 ## Contributing
 
