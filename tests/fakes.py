@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from llm_replay._compat import flavor_of
+
 OPENAI_MODEL = "gpt-4o-mini"
 ANTHROPIC_MODEL = "claude-3-5-haiku-latest"
 
@@ -133,22 +135,27 @@ class FakeLLM:
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self)
 
+    def transport_for(self, flavor: Any) -> Any:
+        """A ``MockTransport`` of another httpx-like library (e.g. httpx2)."""
+        return flavor.MockTransport(self)
+
     def text(self) -> str:
         return f"{self.reply} #{len(self.calls)}"
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        flavor = flavor_of(request)  # answer httpx with httpx, httpx2 with httpx2
         self.calls.append(request)
         body: dict[str, Any] = json.loads(request.content) if request.content else {}
         path = request.url.path
         stream = bool(body.get("stream"))
         if path.endswith("/chat/completions"):
             if stream:
-                return _event_stream(openai_chat_stream(self.text(), model=body["model"]))
-            return httpx.Response(200, json=openai_chat(self.text(), model=body["model"]))
+                return _event_stream(flavor, openai_chat_stream(self.text(), model=body["model"]))
+            return flavor.Response(200, json=openai_chat(self.text(), model=body["model"]))
         if path.endswith("/messages"):
             if stream:
-                return _event_stream(anthropic_stream(self.text(), model=body["model"]))
-            return httpx.Response(200, json=anthropic_message(self.text(), model=body["model"]))
+                return _event_stream(flavor, anthropic_stream(self.text(), model=body["model"]))
+            return flavor.Response(200, json=anthropic_message(self.text(), model=body["model"]))
         if path.endswith("/api/chat"):  # Ollama native API, NDJSON when streaming
             if stream:
                 lines = [
@@ -159,10 +166,10 @@ class FakeLLM:
                     {"model": body["model"], "done": True, "prompt_eval_count": 5, "eval_count": 4}
                 )
                 content = "".join(json.dumps(line) + "\n" for line in lines).encode()
-                return httpx.Response(
+                return flavor.Response(
                     200, headers={"content-type": "application/x-ndjson"}, content=content
                 )
-            return httpx.Response(
+            return flavor.Response(
                 200,
                 json={
                     "model": body["model"],
@@ -172,11 +179,11 @@ class FakeLLM:
                     "eval_count": 4,
                 },
             )
-        return httpx.Response(200, json={"echo": body, "call": len(self.calls)})
+        return flavor.Response(200, json={"echo": body, "call": len(self.calls)})
 
 
-def _event_stream(content: bytes) -> httpx.Response:
-    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=content)
+def _event_stream(flavor: Any, content: bytes) -> Any:
+    return flavor.Response(200, headers={"content-type": "text/event-stream"}, content=content)
 
 
 def chat_body(prompt: str = "Say hello", **extra: Any) -> dict[str, Any]:

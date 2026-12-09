@@ -12,7 +12,8 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
-from typing import Any
+from types import ModuleType
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -97,8 +98,8 @@ class RecordingStream(httpx.SyncByteStream):
     on close so the cassette always holds a complete, replayable stream.
     """
 
-    def __init__(self, upstream: httpx.Response, on_complete: Callable[[bytes], None]) -> None:
-        self._upstream = upstream
+    def __init__(self, upstream: Any, on_complete: Callable[[bytes], None]) -> None:
+        self._upstream: httpx.Response = upstream
         self._on_complete = on_complete
         self._buffer = bytearray()
         self._iterator: Iterator[bytes] | None = None
@@ -141,8 +142,8 @@ class RecordingStream(httpx.SyncByteStream):
 class AsyncRecordingStream(httpx.AsyncByteStream):
     """Async twin of :class:`RecordingStream`."""
 
-    def __init__(self, upstream: httpx.Response, on_complete: Callable[[bytes], None]) -> None:
-        self._upstream = upstream
+    def __init__(self, upstream: Any, on_complete: Callable[[bytes], None]) -> None:
+        self._upstream: httpx.Response = upstream
         self._on_complete = on_complete
         self._buffer = bytearray()
         self._iterator: AsyncIterator[bytes] | None = None
@@ -180,3 +181,35 @@ class AsyncRecordingStream(httpx.AsyncByteStream):
         if not self._finished:
             self._finished = True
             self._on_complete(bytes(self._buffer))
+
+
+class StreamClasses(NamedTuple):
+    """The stream classes to use for one httpx-like library."""
+
+    replay: type[ReplayStream]
+    async_replay: type[AsyncReplayStream]
+    recording: type[RecordingStream]
+    async_recording: type[AsyncRecordingStream]
+
+
+_STREAM_CLASSES: dict[str, StreamClasses] = {}
+
+
+def stream_classes(flavor: ModuleType) -> StreamClasses:
+    """Stream classes that also subclass ``flavor``'s byte-stream base classes.
+
+    ``httpx2`` clients check ``isinstance(response.stream, httpx2.SyncByteStream)``,
+    so for a non-httpx library each class gets a subclass that adds its bases.
+    """
+    if flavor is httpx:
+        return StreamClasses(ReplayStream, AsyncReplayStream, RecordingStream, AsyncRecordingStream)
+    cached = _STREAM_CLASSES.get(flavor.__name__)
+    if cached is None:
+        sync_base, async_base = flavor.SyncByteStream, flavor.AsyncByteStream
+        cached = _STREAM_CLASSES[flavor.__name__] = StreamClasses(
+            type("ReplayStream", (ReplayStream, sync_base), {}),
+            type("AsyncReplayStream", (AsyncReplayStream, async_base), {}),
+            type("RecordingStream", (RecordingStream, sync_base), {}),
+            type("AsyncRecordingStream", (AsyncRecordingStream, async_base), {}),
+        )
+    return cached

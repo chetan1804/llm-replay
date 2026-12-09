@@ -157,3 +157,31 @@ tokens), longest-prefix matched against the recorded model name. Prices go
 stale, so `--prices file.yaml` replaces the table. Models with no price (local
 Ollama models, for example) count as $0 and are listed.
 
+## httpx and httpx2
+
+The brief assumed the OpenAI and Anthropic SDKs use `httpx`. The current
+releases (openai 3.x, anthropic 2.x) send through **`httpx2`**, a fork with the
+same API but its own classes, and refuse plain `httpx` clients. Supporting only
+`httpx` would silently miss every SDK call made through the default client,
+and in `auto` mode those calls would go to the real API.
+
+So llm-replay supports both without depending on either fork:
+
+- `replay()` patches `Client` / `AsyncClient` of every installed flavor
+  (`httpx`, plus `httpx2` when importable). No new runtime dependency.
+- `ReplayTransport` / `AsyncReplayTransport` are single classes that answer each
+  request with objects from the request's own library (`flavor_of(request)`).
+  httpx2 type-checks the response stream, so stream classes get a per-library
+  subclass that adds that library's `SyncByteStream` / `AsyncByteStream` base.
+- With no `wrapped` transport, the default upstream is the request's library's
+  own `HTTPTransport`, created on first use.
+- The cassette format is library-neutral: a cassette recorded through httpx2
+  replays for httpx and the other way round.
+
+## Tests cannot reach the network
+
+`tests/conftest.py` replaces `socket.getaddrinfo` and `socket.socket.connect`
+for every test: any host other than loopback raises. A test that would
+otherwise call a real API fails with "tests must not reach the network". The
+local SSE server tests use 127.0.0.1 and are allowed.
+

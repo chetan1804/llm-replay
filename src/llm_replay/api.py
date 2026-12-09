@@ -1,8 +1,8 @@
 """``replay()``: record and replay every httpx call made inside a block or function.
 
-While a ``replay`` block is active, every :class:`httpx.Client` and
-:class:`httpx.AsyncClient` (including the ones inside the OpenAI, Anthropic and
-LiteLLM SDKs, and clients created before the block) sends through a
+While a ``replay`` block is active, every ``httpx`` and ``httpx2`` ``Client`` and
+``AsyncClient`` (including the ones inside the OpenAI, Anthropic and LiteLLM
+SDKs, and clients created before the block) sends through a
 :class:`~llm_replay.ReplayTransport` wrapped around its real transport.
 """
 
@@ -22,6 +22,7 @@ from typing import Any, TypeVar, cast, overload
 
 import httpx
 
+from ._compat import installed_flavors
 from .cassette import Cassette
 from .config import Matcher, Mode, ReplayConfig, resolve_usage_log
 from .errors import CassetteMissError
@@ -86,8 +87,9 @@ _current: contextvars.ContextVar[Session | None] = contextvars.ContextVar(
 _global_sessions: list[Session] = []
 _patch_lock = threading.RLock()
 _patch_depth = 0
-_original_sync = httpx.Client._transport_for_url
-_original_async = httpx.AsyncClient._transport_for_url
+_PATCHED_METHOD = "_transport_for_url"
+#: (client class, original method) for every client class patched right now.
+_patched: list[tuple[type, Callable[..., Any]]] = []
 
 
 def active_session() -> Session | None:
@@ -99,24 +101,38 @@ def active_session() -> Session | None:
         return _global_sessions[-1] if _global_sessions else None
 
 
-def _patched_sync(self: httpx.Client, url: httpx.URL) -> httpx.BaseTransport:
-    transport = _original_sync(self, url)
-    session = active_session()
-    return transport if session is None else session.wrap_sync(transport)
+def _make_patch(original: Callable[..., Any], *, is_async: bool) -> Callable[..., Any]:
+    def _transport_for_url(self: Any, url: Any) -> Any:
+        transport = original(self, url)
+        session = active_session()
+        if session is None:
+            return transport
+        return session.wrap_async(transport) if is_async else session.wrap_sync(transport)
+
+    _transport_for_url.__llm_replay_original__ = original  # type: ignore[attr-defined]
+    return _transport_for_url
 
 
-def _patched_async(self: httpx.AsyncClient, url: httpx.URL) -> httpx.AsyncBaseTransport:
-    transport = _original_async(self, url)
-    session = active_session()
-    return transport if session is None else session.wrap_async(transport)
+def _install_patches() -> None:
+    """Wrap ``_transport_for_url`` on httpx's (and httpx2's) Client and AsyncClient."""
+    for flavor in installed_flavors():
+        for cls, is_async in ((flavor.Client, False), (flavor.AsyncClient, True)):
+            original = cls.__dict__[_PATCHED_METHOD]
+            _patched.append((cls, original))
+            setattr(cls, _PATCHED_METHOD, _make_patch(original, is_async=is_async))
+
+
+def _remove_patches() -> None:
+    while _patched:
+        cls, original = _patched.pop()
+        setattr(cls, _PATCHED_METHOD, original)
 
 
 def _activate(session: Session) -> contextvars.Token[Session | None]:
     global _patch_depth
     with _patch_lock:
         if _patch_depth == 0:
-            setattr(httpx.Client, "_transport_for_url", _patched_sync)  # noqa: B010
-            setattr(httpx.AsyncClient, "_transport_for_url", _patched_async)  # noqa: B010
+            _install_patches()
         _patch_depth += 1
         _global_sessions.append(session)
     return _current.set(session)
@@ -136,8 +152,7 @@ def _deactivate(session: Session, token: contextvars.Token[Session | None]) -> N
                 break
         _patch_depth -= 1
         if _patch_depth == 0:
-            setattr(httpx.Client, "_transport_for_url", _original_sync)  # noqa: B010
-            setattr(httpx.AsyncClient, "_transport_for_url", _original_async)  # noqa: B010
+            _remove_patches()
 
 
 _usage_log_lock = threading.Lock()
