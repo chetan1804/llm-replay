@@ -51,6 +51,7 @@ def cassettes(tmp_path: Path) -> Path:
         root / "sub" / "b.yml", [_interaction("claude-sonnet-4-5", 1000, 2000, stream=True)]
     ).save()
     Cassette(root / "c.yaml", [_interaction("llama3.2", 10, 10)]).save()
+    Cassette(root / "test_x[gpt-4o].yaml", []).save()  # brackets: rich markup must be escaped
     (root / "broken.yaml").write_text("version: 7\ninteractions: []\n")
     (root / ".hidden").mkdir()
     (root / ".hidden" / "x.yaml").write_text("not: a cassette")
@@ -69,14 +70,19 @@ def test_price_lookup() -> None:
 
 def test_collect_stats(cassettes: Path) -> None:
     summary = collect_stats(cassettes)
-    assert [p.path.name for p in summary.cassettes] == ["a.yaml", "c.yaml", "b.yml"]
+    assert [p.path.name for p in summary.cassettes] == [
+        "a.yaml",
+        "c.yaml",
+        "b.yml",
+        "test_x[gpt-4o].yaml",
+    ]
     assert summary.interactions == 4
     assert summary.total_tokens == 2_000_000 + 3000 + 20
     assert summary.cost == pytest.approx(0.15 + 0.60 + (1000 * 3 + 2000 * 15) / 1e6)
     assert summary.unpriced_models == {"llama3.2"}
     assert [p.name for p, _ in summary.invalid] == ["broken.yaml"]
     data = summary.to_dict()
-    assert data["totals"]["cassettes"] == 3
+    assert data["totals"]["cassettes"] == 4
     assert data["cassettes"][2]["streamed"] == 1
 
 
@@ -97,7 +103,8 @@ def test_load_prices(tmp_path: Path) -> None:
 def test_stats_command(cassettes: Path, tmp_path: Path) -> None:
     result = runner.invoke(build_app(), ["stats", str(cassettes)])
     assert result.exit_code == 0, result.output
-    assert "3 cassettes" in result.output
+    assert "4 cassettes" in result.output
+    assert "test_x[gpt-4o].yaml" in result.output
     assert "saves about" in result.output
     assert "No price for: llama3.2" in result.output
     assert "Skipped" in result.output
@@ -133,11 +140,17 @@ def test_prune(cassettes: Path) -> None:
 
     log = cassettes / ".llm-replay-used.txt"
     log.write_text(f"{(cassettes / 'a.yaml').resolve()}\n\n")
-    assert [p.name for p in unused_cassettes(cassettes, log)] == ["broken.yaml", "c.yaml", "b.yml"]
+    assert [p.name for p in unused_cassettes(cassettes, log)] == [
+        "broken.yaml",
+        "c.yaml",
+        "b.yml",
+        "test_x[gpt-4o].yaml",
+    ]
 
     result = runner.invoke(app, ["prune", str(cassettes), "--dry-run"])
     assert result.exit_code == 0
-    assert "3 cassette(s) were not used" in result.output
+    assert "4 cassette(s) were not used" in result.output
+    assert "test_x[gpt-4o].yaml" in result.output
     assert (cassettes / "c.yaml").exists()
 
     result = runner.invoke(app, ["prune", str(cassettes)], input="n\n")

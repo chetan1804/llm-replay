@@ -77,7 +77,6 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
-pytester_example_dir = "tests"
 
 [tool.coverage.run]
 source = ["llm_replay"]

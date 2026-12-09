@@ -11,6 +11,7 @@ from fakes import OPENAI_URL, FakeLLM, chat_body
 
 from llm_replay import (
     DEFAULT_IGNORE_FIELDS,
+    Cassette,
     CassetteMissError,
     Interaction,
     RecordedRequest,
@@ -94,6 +95,14 @@ def test_headers_matching_skips_volatile_headers() -> None:
     recorded = _req(None, content_type="application/json", user_agent="b", x_stainless_os="Mac")
     assert matcher.matches(live, recorded)
     assert not matcher.matches(_req(None, anthropic_version="2023-06-01"), recorded)
+
+
+def test_volatile_headers_are_not_stored(fake: FakeLLM, cassette_dir: Path) -> None:
+    client = httpx.Client(transport=fake.transport, headers={"x-stainless-os": "Linux"})
+    with replay("headers", cassette_dir=cassette_dir):
+        client.post(OPENAI_URL, json=chat_body())
+    headers = Cassette.load(cassette_dir / "headers.yaml").interactions[0].request.headers
+    assert headers == {"accept": "*/*", "content-type": "application/json"}
 
 
 def test_non_json_bodies_compare_as_text() -> None:

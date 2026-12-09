@@ -1,0 +1,96 @@
+version: 1
+interactions:
+  - request:
+      method: POST
+      url: https://api.openai.com/v1/chat/completions
+      headers:
+        accept: application/json
+        content-type: application/json
+      body: |-
+        {
+          "messages": [
+            {
+              "content": "In one sentence: why should tests not call paid APIs?",
+              "role": "user"
+            }
+          ],
+          "model": "gpt-4o-mini"
+        }
+    response:
+      status: 200
+      headers:
+        content-type: application/json
+      body: |-
+        {
+          "id": "chatcmpl-fake",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mini",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Summary: In one sentence: why should tests not call paid APIs?"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 25,
+            "completion_tokens": 12,
+            "total_tokens": 37
+          }
+        }
+    usage:
+      model: gpt-4o-mini
+      input_tokens: 25
+      output_tokens: 12
+      total_tokens: 37
+    recorded_at: '2026-12-09T07:16:34.800603+00:00'
+  - request:
+      method: POST
+      url: https://api.openai.com/v1/chat/completions
+      headers:
+        accept: application/json
+        content-type: application/json
+      body: |-
+        {
+          "messages": [
+            {
+              "content": "In one sentence: why should tests not call paid APIs?",
+              "role": "user"
+            }
+          ],
+          "model": "gpt-4o-mini",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        }
+    response:
+      status: 200
+      headers:
+        content-type: text/event-stream
+      stream_format: sse
+      stream:
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "Summary: "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "In "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "one "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "sentence: "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "why "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "should "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "tests "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "not "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "call "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "paid "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {"content": "APIs? "}, "finish_reason": null}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}'
+        - 'data: {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini", "choices": [], "usage": {"prompt_tokens": 25, "completion_tokens": 12, "total_tokens": 37}}'
+        - 'data: [DONE]'
+    usage:
+      model: gpt-4o-mini
+      input_tokens: 25
+      output_tokens: 12
+      total_tokens: 37
+    recorded_at: '2026-12-09T07:16:34.809716+00:00'

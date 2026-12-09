@@ -185,3 +185,17 @@ for every test: any host other than loopback raises. A test that would
 otherwise call a real API fails with "tests must not reach the network". The
 local SSE server tests use 127.0.0.1 and are allowed.
 
+## Volatile request headers are not stored
+
+`user-agent`, `content-length`, `accept-encoding`, `connection`, `host`,
+`x-stainless-*` and similar headers are dropped from recorded requests. They
+are never used for matching, they churn diffs when a teammate re-records on
+another machine, and they reveal the recording machine's OS and runtime.
+
+## Examples run offline
+
+Each example uses `examples/fake_llm.py`, a `MockTransport` stand-in for the
+OpenAI, Anthropic and Ollama APIs, so `python examples/<name>.py` works with no
+key and no cost; `--live` records against the real service instead. The
+cassettes the examples produce are committed so readers can see the format.
+

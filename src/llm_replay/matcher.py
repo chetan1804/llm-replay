@@ -12,7 +12,7 @@ from typing import Any
 from .cassette import NOT_JSON, Interaction, RecordedRequest
 from .config import DEFAULT_IGNORE_FIELDS, DEFAULT_MATCH_ON, Matcher
 
-#: Headers that change between runs and never take part in ``headers`` matching.
+#: Headers that change between runs or machines: not stored, not matched.
 VOLATILE_HEADERS = frozenset(
     {
         "user-agent",
@@ -59,12 +59,14 @@ class _IgnoreRule:
             del target[leaf]
 
 
+def is_volatile_header(name: str) -> bool:
+    """Headers that differ between machines and runs: never stored, never matched."""
+    name = name.lower()
+    return name in VOLATILE_HEADERS or name.startswith(_VOLATILE_HEADER_PREFIXES)
+
+
 def _filter_headers(headers: dict[str, str]) -> dict[str, str]:
-    return {
-        name: value
-        for name, value in headers.items()
-        if name not in VOLATILE_HEADERS and not name.startswith(_VOLATILE_HEADER_PREFIXES)
-    }
+    return {name: value for name, value in headers.items() if not is_volatile_header(name)}
 
 
 class RequestMatcher:

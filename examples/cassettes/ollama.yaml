@@ -1,0 +1,86 @@
+version: 1
+interactions:
+  - request:
+      method: POST
+      url: http://localhost:11434/v1/chat/completions
+      headers:
+        accept: application/json
+        content-type: application/json
+      body: |-
+        {
+          "messages": [
+            {
+              "content": "Say hello from a local model.",
+              "role": "user"
+            }
+          ],
+          "model": "llama3.2"
+        }
+    response:
+      status: 200
+      headers:
+        content-type: application/json
+      body: |-
+        {
+          "id": "chatcmpl-fake",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "llama3.2",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Summary: Say hello from a local model."
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 25,
+            "completion_tokens": 12,
+            "total_tokens": 37
+          }
+        }
+    usage:
+      model: llama3.2
+      input_tokens: 25
+      output_tokens: 12
+      total_tokens: 37
+    recorded_at: '2026-12-09T07:16:36.574868+00:00'
+  - request:
+      method: POST
+      url: http://localhost:11434/api/chat
+      headers:
+        accept: '*/*'
+        content-type: application/json
+      body: |-
+        {
+          "messages": [
+            {
+              "content": "Say hello from a local model.",
+              "role": "user"
+            }
+          ],
+          "model": "llama3.2"
+        }
+    response:
+      status: 200
+      headers:
+        content-type: application/x-ndjson
+      stream_format: ndjson
+      stream:
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "Summary: "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "Say "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "hello "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "from "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "a "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "local "}, "done": false}'
+        - '{"model": "llama3.2", "message": {"role": "assistant", "content": "model. "}, "done": false}'
+        - '{"model": "llama3.2", "done": true, "prompt_eval_count": 25, "eval_count": 12}'
+    usage:
+      model: llama3.2
+      input_tokens: 25
+      output_tokens: 12
+      total_tokens: 37
+    recorded_at: '2026-12-09T07:16:36.580182+00:00'
