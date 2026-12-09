@@ -13,7 +13,7 @@ green, then a conventional commit.
   - `AsyncReplayTransport`, `async with replay()`, async decorator
   - `streaming.py`: SSE / NDJSON capture while streaming, replay as a real stream,
     optional chunk delay; token usage extraction for streams
-- [ ] **M3 — all modes, matching config, scrubbing, helpful miss errors**
+- [x] **M3 — all modes, matching config, scrubbing, helpful miss errors**
   - record / replay / auto / off, `LLM_REPLAY_MODE`
   - `match_on`, `ignore_fields`, custom matcher, ordered duplicate playback
   - `scrub.py`: header scrubbing, API-key patterns, custom regex scrubbers

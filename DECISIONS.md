@@ -73,3 +73,47 @@ boundary. Line endings are normalised to `\n`.
 - On replay every event is one chunk; `chunk_delay` sleeps between chunks
   (`time.sleep` / `asyncio.sleep`), default 0.
 
+## Mode precedence
+
+- Python API: an explicit `mode=` argument wins, then `LLM_REPLAY_MODE`, then `auto`.
+  The environment variable is read when a block is *entered*, not when a
+  decorator is applied, so it can be set after import.
+- pytest: `--llm-replay-mode` wins over everything (so CI can force `replay`
+  even when a test's marker says `record`), then the marker's `mode`, then
+  `LLM_REPLAY_MODE`, then the `llm_replay_mode` ini option, then `auto`.
+
+## Matching defaults
+
+`match_on` defaults to method, host (with port, so two local servers on
+different ports never collide), path and body. Query strings are not matched by
+default (Azure's `api-version` changes often); add `"query"` to opt in. Headers
+are only matched when `"headers"` is listed, and volatile headers (user-agent,
+`x-stainless-*`, content-length, ...) are always skipped.
+
+`ignore_fields` defaults to `user`, `metadata`, `request_id`,
+`idempotency_key`, `stream_options` and `seed=null` (only when null). Passing
+`ignore_fields` replaces the defaults; extend them with
+`(*DEFAULT_IGNORE_FIELDS, "temperature")`. A custom `matcher` is ANDed with
+`match_on`; pass `match_on=()` to rely on it alone.
+
+## Scrubbing
+
+- Secret headers are dropped from requests *and* responses (OpenAI echoes
+  `openai-organization`; servers send `set-cookie`).
+- Built-in regexes redact well-known key shapes (`sk-...`, `sk-ant-...`,
+  `AIza...`, `gsk_...`, `hf_...`, `xai-...`, `Bearer ...`) in bodies, URLs,
+  stream events and kept header values. `scrub_api_keys=False` turns them off.
+- Query parameters `key`, `api_key`, `api-key`, `token` become `REDACTED`.
+- The live request is scrubbed the same way before matching, so a scrubbed
+  cassette still matches, and miss errors never print a secret.
+- The response returned to your code while recording is never modified.
+- Binary (base64) bodies are not regex-scrubbed.
+
+## Miss errors survive SDK retries
+
+The OpenAI and Anthropic SDKs catch transport exceptions and raise
+`APIConnectionError` after retrying. The transport remembers each miss; when a
+`replay` block exits with any other exception and a miss happened, it raises the
+`CassetteMissError` (with the diff) chained from the SDK's error. Tests should
+create SDK clients with `max_retries=0` so a miss fails immediately.
+
