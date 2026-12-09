@@ -1,0 +1,49 @@
+version: 1
+interactions:
+  - request:
+      method: POST
+      url: https://api.anthropic.com/v1/messages
+      headers:
+        accept: application/json
+        content-type: application/json
+        anthropic-version: '2026-10-21'
+      body: |-
+        {
+          "max_tokens": 100,
+          "messages": [
+            {
+              "content": "Name one benefit of deterministic tests.",
+              "role": "user"
+            }
+          ],
+          "model": "claude-3-5-haiku-latest"
+        }
+    response:
+      status: 200
+      headers:
+        content-type: application/json
+      body: |-
+        {
+          "id": "msg_fake",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-3-5-haiku-latest",
+          "content": [
+            {
+              "type": "text",
+              "text": "Summary: Name one benefit of deterministic tests."
+            }
+          ],
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 25,
+            "output_tokens": 12
+          }
+        }
+    usage:
+      model: claude-3-5-haiku-latest
+      input_tokens: 25
+      output_tokens: 12
+      total_tokens: 37
+    recorded_at: '2026-12-09T07:16:36.043525+00:00'

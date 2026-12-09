@@ -45,6 +45,7 @@ def build_app() -> "typer.Typer":
     """Build the Typer application (imports typer and rich)."""
     import typer
     from rich.console import Console
+    from rich.markup import escape
     from rich.syntax import Syntax
     from rich.table import Table
 
@@ -74,7 +75,7 @@ def build_app() -> "typer.Typer":
         """Count cassettes, interactions and tokens, and estimate USD saved per CI run."""
         root = default_dir(directory)
         if not root.is_dir():
-            console.print(f"[red]No cassette directory at {root}[/red]")
+            console.print(f"[red]No cassette directory at {escape(str(root))}[/red]")
             raise typer.Exit(1)
         table_prices = load_prices(prices) if prices else DEFAULT_PRICES
         summary = collect_stats(root, table_prices)
@@ -91,7 +92,7 @@ def build_app() -> "typer.Typer":
         table.add_column("est. USD", justify="right")
         for item in summary.cassettes:
             table.add_row(
-                str(item.path.relative_to(root)),
+                escape(str(item.path.relative_to(root))),
                 str(item.interactions),
                 str(item.streamed),
                 f"{item.input_tokens:,}",
@@ -115,11 +116,11 @@ def build_app() -> "typer.Typer":
         if summary.unpriced_models:
             console.print(
                 "[yellow]No price for: "
-                + ", ".join(sorted(summary.unpriced_models))
+                + escape(", ".join(sorted(summary.unpriced_models)))
                 + " (counted as $0; pass --prices to add them).[/yellow]"
             )
         for path, error in summary.invalid:
-            console.print(f"[red]Skipped {path}: {error}[/red]")
+            console.print(f"[red]Skipped {escape(str(path))}: {escape(error)}[/red]")
 
     @app.command()
     def prune(
@@ -143,8 +144,8 @@ def build_app() -> "typer.Typer":
         usage_log = log if log is not None else root / USAGE_LOG_NAME
         if not usage_log.is_file():
             console.print(
-                f"[red]No usage log at {usage_log}.[/red] Run your full test suite first "
-                "(the pytest plugin writes it), or pass --log."
+                f"[red]No usage log at {escape(str(usage_log))}.[/red] Run your full test "
+                "suite first (the pytest plugin writes it), or pass --log."
             )
             raise typer.Exit(1)
         unused = unused_cassettes(root, usage_log)
@@ -153,7 +154,7 @@ def build_app() -> "typer.Typer":
             return
         console.print(f"{len(unused)} cassette(s) were not used in the last run:")
         for path in unused:
-            console.print(f"  {path.relative_to(root)}")
+            console.print(f"  {escape(str(path.relative_to(root)))}")
         if dry_run:
             return
         if not yes and not typer.confirm("Delete them?", default=False):
@@ -171,15 +172,15 @@ def build_app() -> "typer.Typer":
     ) -> None:
         """List the interactions in a cassette."""
         if not cassette.is_file():
-            console.print(f"[red]No cassette at {cassette}[/red]")
+            console.print(f"[red]No cassette at {escape(str(cassette))}[/red]")
             raise typer.Exit(1)
         try:
             loaded = Cassette.load(cassette)
         except CassetteFormatError as exc:
-            console.print(f"[red]{exc}[/red]")
+            console.print(f"[red]{escape(str(exc))}[/red]")
             raise typer.Exit(1) from exc
 
-        table = Table(title=f"{cassette} ({len(loaded)} interactions)")
+        table = Table(title=f"{escape(str(cassette))} ({len(loaded)} interactions)")
         table.add_column("#", justify="right")
         table.add_column("request")
         table.add_column("status", justify="right")
@@ -195,17 +196,17 @@ def build_app() -> "typer.Typer":
             )
             table.add_row(
                 str(number),
-                f"{interaction.request.method} {interaction.request.url}",
+                escape(f"{interaction.request.method} {interaction.request.url}"),
                 str(response.status),
                 kind,
-                (usage.model or "") if usage else "",
+                escape(usage.model or "") if usage else "",
                 f"{usage.input_tokens:,}/{usage.output_tokens:,}" if usage else "",
             )
         console.print(table)
         if not bodies:
             return
         for number, interaction in enumerate(loaded.interactions, start=1):
-            console.rule(f"#{number} {_summary_line(interaction)}")
+            console.rule(escape(f"#{number} {_summary_line(interaction)}"))
             request, response = interaction.request, interaction.response
             if request.body:
                 console.print("[bold]request body[/bold]")

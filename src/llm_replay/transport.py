@@ -31,7 +31,7 @@ from .cassette import (
 )
 from .config import Matcher, Mode, ReplayConfig, resolve_cassette_dir
 from .errors import CassetteMissError
-from .matcher import RequestMatcher
+from .matcher import RequestMatcher, is_volatile_header
 from .streaming import (
     detect_stream_format,
     event_payloads,
@@ -79,7 +79,9 @@ class ReplayCore:
 
     def live_request(self, request: httpx.Request) -> RecordedRequest:
         """The request as it would be stored (scrubbed), for matching and recording."""
-        return self.config.scrubber.scrub_request(RecordedRequest.from_httpx(request))
+        recorded = self.config.scrubber.scrub_request(RecordedRequest.from_httpx(request))
+        recorded.headers = {k: v for k, v in recorded.headers.items() if not is_volatile_header(k)}
+        return recorded
 
     def lookup(self, live: RecordedRequest) -> Interaction | None:
         if self.mode is Mode.RECORD:
