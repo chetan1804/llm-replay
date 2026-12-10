@@ -10,6 +10,7 @@ or let :func:`llm_replay.replay` install them for you on every httpx client.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 from pathlib import Path
 from types import ModuleType
@@ -41,6 +42,7 @@ from .streaming import (
 )
 
 _CASSETTE_SUFFIXES = (".yaml", ".yml")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 def cassette_path(
@@ -71,9 +73,30 @@ class ReplayCore:
     def __init__(self, cassette: Cassette, config: ReplayConfig) -> None:
         self.cassette = cassette
         self.config = config
-        self.matcher = RequestMatcher(config.match_on, config.ignore_fields, config.matcher)
+        self.matcher = RequestMatcher(
+            config.match_on, config.ignore_fields, config.matcher, normalizers=config.normalizers
+        )
         if config.mode is Mode.RECORD:
             cassette.discard_on_write()
+
+    def is_passthrough(self, request: httpx.Request) -> bool:
+        """Whether ``request`` goes to a ``passthrough_hosts`` host: never matched or recorded.
+
+        A pattern matches the hostname or ``host:port`` (the scheme's default
+        port when the URL has none), case-insensitively, with ``fnmatch`` globs.
+        """
+        patterns = self.config.passthrough_hosts
+        if not patterns:
+            return False
+        url = request.url
+        host = url.host.lower()
+        port = url.port if url.port is not None else _DEFAULT_PORTS.get(url.scheme)
+        candidates = (host, f"{host}:{port}") if port is not None else (host,)
+        return any(
+            fnmatch.fnmatchcase(candidate, pattern)
+            for pattern in patterns
+            for candidate in candidates
+        )
 
     @property
     def mode(self) -> Mode:
@@ -280,7 +303,8 @@ class ReplayTransport(httpx.BaseTransport):
             or ``tests/cassettes``.
         config: A ready :class:`ReplayConfig` (instead of the keyword options).
         mode, match_on, ignore_fields, matcher, scrub_headers, scrubbers,
-        scrub_api_keys, chunk_delay, allow_playback_repeats: see :func:`llm_replay.replay`.
+        scrub_api_keys, chunk_delay, allow_playback_repeats, passthrough_hosts,
+        normalizers: see :func:`llm_replay.replay`.
     """
 
     def __init__(
@@ -346,7 +370,7 @@ class ReplayTransport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         core = self._core
-        if core.mode is Mode.OFF:
+        if core.mode is Mode.OFF or core.is_passthrough(request):
             return self._upstream(request).handle_request(request)
         request.read()
         live = core.live_request(request)
@@ -443,7 +467,7 @@ class AsyncReplayTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         core = self._core
-        if core.mode is Mode.OFF:
+        if core.mode is Mode.OFF or core.is_passthrough(request):
             return await self._upstream(request).handle_async_request(request)
         await request.aread()
         live = core.live_request(request)

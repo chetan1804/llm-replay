@@ -28,6 +28,7 @@ API_KEY_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"hf_[A-Za-z0-9]{20,}", "hf_REDACTED"),
     (r"xai-[A-Za-z0-9]{20,}", "xai-REDACTED"),
     (r"(?i)\bbearer\s+[A-Za-z0-9._~+/\-]{16,}=*", "Bearer REDACTED"),
+    (r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", "AKIA-REDACTED"),
 )
 
 PatternSpec = tuple["str | re.Pattern[str]", str]

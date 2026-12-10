@@ -12,7 +12,7 @@ The first run calls the real API and saves ``tests/cassettes/summarise.yaml``;
 every later run replays it: fast, deterministic and free.
 """
 
-from .api import replay
+from .api import replay, reset_defaults, set_defaults
 from .cassette import Cassette, Interaction, RecordedRequest, RecordedResponse, Usage
 from .config import (
     DEFAULT_IGNORE_FIELDS,
@@ -22,16 +22,19 @@ from .config import (
     ReplayConfig,
 )
 from .errors import CassetteFormatError, CassetteMissError, LLMReplayError
-from .matcher import RequestMatcher
+from .matcher import ISO_DATETIME_PATTERN, TOOL_CALL_ID_PATTERN, UUID_PATTERN, RequestMatcher
 from .scrub import Scrubber
 from .transport import AsyncReplayTransport, ReplayTransport, cassette_path
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "DEFAULT_IGNORE_FIELDS",
     "DEFAULT_MATCH_ON",
     "DEFAULT_SCRUB_HEADERS",
+    "ISO_DATETIME_PATTERN",
+    "TOOL_CALL_ID_PATTERN",
+    "UUID_PATTERN",
     "AsyncReplayTransport",
     "Cassette",
     "CassetteFormatError",
@@ -49,4 +52,6 @@ __all__ = [
     "__version__",
     "cassette_path",
     "replay",
+    "reset_defaults",
+    "set_defaults",
 ]

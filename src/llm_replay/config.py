@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 ENV_MODE = "LLM_REPLAY_MODE"
 ENV_DIR = "LLM_REPLAY_DIR"
 ENV_USAGE_LOG = "LLM_REPLAY_USAGE_LOG"
+ENV_PASSTHROUGH_HOSTS = "LLM_REPLAY_PASSTHROUGH_HOSTS"
 
 DEFAULT_CASSETTE_DIR = "tests/cassettes"
 
@@ -52,6 +54,7 @@ DEFAULT_SCRUB_HEADERS: tuple[str, ...] = (
     "anthropic-organization-id",
     "cookie",
     "set-cookie",
+    "x-amz-security-token",
 )
 
 #: Query parameters whose values are replaced before writing.
@@ -112,6 +115,45 @@ def resolve_usage_log(explicit: str | os.PathLike[str] | None = None) -> Path | 
     return Path(env) if env else None
 
 
+def resolve_passthrough_hosts(explicit: Sequence[str] | None = None) -> tuple[str, ...]:
+    """Explicit host patterns win, then ``LLM_REPLAY_PASSTHROUGH_HOSTS`` (comma-separated)."""
+    if explicit is None:
+        env = os.environ.get(ENV_PASSTHROUGH_HOSTS, "")
+        return tuple(part.strip().lower() for part in env.split(",") if part.strip())
+    if isinstance(explicit, str):
+        raise LLMReplayError(
+            f"passthrough_hosts must be a list of host patterns, not the string {explicit!r}"
+        )
+    hosts = []
+    for host in explicit:
+        if not isinstance(host, str) or not host.strip():
+            raise LLMReplayError(f"invalid passthrough host {host!r}: expected a non-empty string")
+        hosts.append(host.strip().lower())
+    return tuple(hosts)
+
+
+def compile_normalizers(
+    normalizers: Sequence[str | re.Pattern[str]] | None,
+) -> tuple[re.Pattern[str], ...]:
+    """Compile ``normalizers`` regexes, raising :class:`LLMReplayError` for bad ones."""
+    if normalizers is None:
+        return ()
+    if isinstance(normalizers, (str, re.Pattern)):
+        raise LLMReplayError("normalizers must be a list of regexes, not a single regex")
+    compiled = []
+    for spec in normalizers:
+        if isinstance(spec, re.Pattern):
+            compiled.append(spec)
+            continue
+        if not isinstance(spec, str) or not spec:
+            raise LLMReplayError(f"invalid normalizer {spec!r}: expected a non-empty regex")
+        try:
+            compiled.append(re.compile(spec))
+        except re.error as exc:
+            raise LLMReplayError(f"invalid normalizer {spec!r}: {exc}") from None
+    return tuple(compiled)
+
+
 def _default_scrubber() -> Scrubber:
     from .scrub import Scrubber
 
@@ -129,6 +171,10 @@ class ReplayConfig:
     scrubber: Scrubber = field(default_factory=_default_scrubber)
     chunk_delay: float = 0.0
     allow_playback_repeats: bool = False
+    passthrough_hosts: tuple[str, ...] = ()
+    """Host patterns (lower-cased ``fnmatch`` globs) sent straight upstream, never recorded."""
+    normalizers: tuple[re.Pattern[str], ...] = ()
+    """Regexes whose matches become ``<norm:N>`` placeholders when comparing bodies."""
 
     def __post_init__(self) -> None:
         unknown = set(self.match_on) - MATCHABLE_FIELDS
@@ -153,6 +199,8 @@ class ReplayConfig:
         scrub_api_keys: bool = True,
         chunk_delay: float = 0.0,
         allow_playback_repeats: bool = False,
+        passthrough_hosts: Sequence[str] | None = None,
+        normalizers: Sequence[str | re.Pattern[str]] | None = None,
     ) -> ReplayConfig:
         """Build a config from user-facing keyword arguments, applying defaults."""
         from .scrub import Scrubber
@@ -170,4 +218,6 @@ class ReplayConfig:
             scrubber=scrubber,
             chunk_delay=chunk_delay,
             allow_playback_repeats=allow_playback_repeats,
+            passthrough_hosts=resolve_passthrough_hosts(passthrough_hosts),
+            normalizers=compile_normalizers(normalizers),
         )
