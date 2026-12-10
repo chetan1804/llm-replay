@@ -10,7 +10,7 @@ Installed automatically with the package (``pytest11`` entry point)::
         ...
 
 Options: ``--llm-replay-mode``, ``--llm-replay-dir``, ``--llm-replay-usage-log``;
-ini keys ``llm_replay_mode`` and ``llm_replay_dir``.
+ini keys ``llm_replay_mode``, ``llm_replay_dir`` and ``llm_replay_passthrough_hosts``.
 """
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ from typing import Any
 
 import pytest
 
-from .api import replay
+from .api import current_defaults, replay
 from .cassette import Cassette
-from .config import ENV_DIR, ENV_MODE, Mode, parse_mode
+from .config import ENV_DIR, ENV_MODE, ENV_PASSTHROUGH_HOSTS, Mode, parse_mode
 from .errors import CassetteMissError
 from .stats import USAGE_LOG_NAME
 
@@ -58,6 +58,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     parser.addini("llm_replay_mode", "default llm-replay mode (default: auto)", default="")
     parser.addini("llm_replay_dir", "cassette directory (default: tests/cassettes)", default="")
+    parser.addini(
+        "llm_replay_passthrough_hosts",
+        "hosts (fnmatch globs, optionally host:port) never recorded or replayed",
+        type="linelist",
+        default=[],
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -104,6 +110,18 @@ def resolve_mode(config: pytest.Config, marker_mode: Mode | str | None) -> Mode:
         if value:
             return parse_mode(value)
     return Mode.AUTO
+
+
+def ini_passthrough_hosts(config: pytest.Config, options: dict[str, Any]) -> list[str] | None:
+    """The ini key's hosts, unless a marker, ``set_defaults`` or the env var sets them."""
+    if (
+        "passthrough_hosts" in options
+        or "passthrough_hosts" in current_defaults()
+        or os.environ.get(ENV_PASSTHROUGH_HOSTS, "").strip()
+    ):
+        return None
+    hosts = [str(h).strip() for h in config.getini("llm_replay_passthrough_hosts") or ()]
+    return [h for h in hosts if h] or None
 
 
 def _safe(part: str) -> str:
@@ -164,6 +182,9 @@ def llm_replay(request: pytest.FixtureRequest) -> Iterator[Cassette]:
     name = options.pop("name", None) or cassette_name_for(request.node.nodeid)
     mode = resolve_mode(config, options.pop("mode", None))
     directory = options.pop("cassette_dir", None) or cassette_dir(config)
+    ini_hosts = ini_passthrough_hosts(config, options)
+    if ini_hosts is not None:
+        options["passthrough_hosts"] = ini_hosts
     with replay(
         name,
         mode=mode,

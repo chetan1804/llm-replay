@@ -13,6 +13,7 @@ import copy
 import functools
 import inspect
 import os
+import re
 import threading
 import weakref
 from collections.abc import Awaitable, Callable, Sequence
@@ -25,7 +26,7 @@ import httpx
 from ._compat import installed_flavors
 from .cassette import Cassette
 from .config import Matcher, Mode, ReplayConfig, resolve_usage_log
-from .errors import CassetteMissError
+from .errors import CassetteMissError, LLMReplayError
 from .scrub import PatternSpec
 from .transport import AsyncReplayTransport, ReplayCore, ReplayTransport, _make_core
 
@@ -167,6 +168,96 @@ def _log_usage(log: Path | None, cassette: Cassette) -> None:
             handle.write(f"{cassette.path.resolve()}\n")
 
 
+# --------------------------------------------------------------------------- defaults
+
+
+class _Unset:
+    def __repr__(self) -> str:
+        return "<default>"
+
+
+#: Marks an option the caller did not pass, so ``set_defaults`` can fill it in.
+_UNSET: Any = _Unset()
+
+#: The options ``set_defaults`` accepts: those of ``replay()`` but name, mode, cassette_dir.
+_DEFAULTABLE = frozenset(
+    {
+        "match_on",
+        "ignore_fields",
+        "matcher",
+        "scrub_headers",
+        "scrubbers",
+        "scrub_api_keys",
+        "chunk_delay",
+        "allow_playback_repeats",
+        "passthrough_hosts",
+        "normalizers",
+        "usage_log",
+    }
+)
+
+_defaults: dict[str, Any] = {}
+
+
+def _validate(options: dict[str, Any]) -> None:
+    config_options = {k: v for k, v in options.items() if k != "usage_log"}
+    try:
+        ReplayConfig.build(mode=Mode.AUTO, **config_options)
+    except LLMReplayError:
+        raise
+    except (TypeError, ValueError, re.error) as exc:
+        raise LLMReplayError(f"invalid llm-replay option: {exc}") from None
+
+
+def set_defaults(**options: Any) -> None:
+    """Set project-wide defaults for every later ``replay()`` (and the pytest fixture).
+
+    Accepts the keyword options of :class:`replay` except ``name``, ``mode``
+    and ``cassette_dir``. Calls add to (or change) earlier defaults; passing
+    ``None`` removes one. An option given to ``replay()`` itself, or as a
+    pytest marker kwarg, still wins. A ``replay`` reads the defaults when its
+    block starts, so calling this from ``conftest.py`` covers every test::
+
+        llm_replay.set_defaults(
+            passthrough_hosts=["test", "*.langfuse.com"],
+            match_on=["method", "path", "body"],
+        )
+
+    Raises :class:`LLMReplayError` for an unknown or invalid option.
+    """
+    unknown = set(options) - _DEFAULTABLE
+    if unknown:
+        allowed = ", ".join(sorted(_DEFAULTABLE))
+        raise LLMReplayError(
+            f"set_defaults() got unknown option(s): {', '.join(sorted(unknown))}; "
+            f"allowed: {allowed}"
+        )
+    with _patch_lock:
+        merged = dict(_defaults)
+        for key, value in options.items():
+            if value is None:
+                merged.pop(key, None)
+            elif isinstance(value, list):
+                merged[key] = tuple(value)
+            else:
+                merged[key] = value
+        _validate(merged)
+        _defaults.clear()
+        _defaults.update(merged)
+
+
+def reset_defaults() -> None:
+    """Forget everything :func:`set_defaults` set: back to the built-in defaults."""
+    with _patch_lock:
+        _defaults.clear()
+
+
+def current_defaults() -> dict[str, Any]:
+    """A copy of the options set with :func:`set_defaults`."""
+    with _patch_lock:
+        return dict(_defaults)
+
+
 # --------------------------------------------------------------------------- replay()
 
 
@@ -197,8 +288,18 @@ class replay:
         scrub_api_keys: Redact well-known API key shapes (default True).
         chunk_delay: Seconds to wait between replayed stream chunks.
         allow_playback_repeats: Reuse the last match once all copies have played.
+        passthrough_hosts: Host patterns (``"test"``, ``"localhost:4318"``,
+            ``"*.langfuse.com"``) whose requests go straight upstream in every
+            mode: never matched, recorded or scrubbed. Defaults to
+            ``LLM_REPLAY_PASSTHROUGH_HOSTS`` (comma-separated).
+        normalizers: Regexes for values that change between runs (ids,
+            timestamps). Only when comparing bodies, each distinct match becomes
+            ``<norm:1>``, ``<norm:2>``...; the cassette keeps the real values.
         usage_log: File to append the cassette path to (for ``llm-replay prune``).
             Defaults to ``LLM_REPLAY_USAGE_LOG``.
+
+    Options not given here fall back to :func:`set_defaults`, read when the
+    block starts.
     """
 
     def __init__(
@@ -212,16 +313,17 @@ class replay:
         matcher: Matcher | None = None,
         scrub_headers: Sequence[str] | None = None,
         scrubbers: Sequence[PatternSpec] | None = None,
-        scrub_api_keys: bool = True,
-        chunk_delay: float = 0.0,
-        allow_playback_repeats: bool = False,
+        scrub_api_keys: bool = _UNSET,
+        chunk_delay: float = _UNSET,
+        allow_playback_repeats: bool = _UNSET,
+        passthrough_hosts: Sequence[str] | None = None,
+        normalizers: Sequence[str | re.Pattern[str]] | None = None,
         usage_log: str | os.PathLike[str] | None = None,
     ) -> None:
         self.name = name
         self.cassette_dir = cassette_dir
         self.usage_log = usage_log
-        self._options: dict[str, Any] = {
-            "mode": mode,
+        given = {
             "match_on": match_on,
             "ignore_fields": ignore_fields,
             "matcher": matcher,
@@ -230,6 +332,13 @@ class replay:
             "scrub_api_keys": scrub_api_keys,
             "chunk_delay": chunk_delay,
             "allow_playback_repeats": allow_playback_repeats,
+            "passthrough_hosts": passthrough_hosts,
+            "normalizers": normalizers,
+        }
+        # Only the options given here; the rest come from set_defaults() at start.
+        self._options: dict[str, Any] = {
+            "mode": mode,
+            **{k: v for k, v in given.items() if v is not None and v is not _UNSET},
         }
         # Validate options now, so mistakes surface where replay() is written.
         ReplayConfig.build(**self._options)
@@ -241,10 +350,14 @@ class replay:
         return clone
 
     def _start(self) -> Session:
-        config = ReplayConfig.build(**self._options)  # reads LLM_REPLAY_MODE now
+        defaults = current_defaults()
+        default_log = defaults.pop("usage_log", None)
+        usage_log = self.usage_log if self.usage_log is not None else default_log
+        # Reads LLM_REPLAY_MODE (and set_defaults) now, not when replay() was created.
+        config = ReplayConfig.build(**{**defaults, **self._options})
         session = Session(_make_core(self.name, self.cassette_dir, config, {}))
         if config.mode is not Mode.OFF:
-            _log_usage(resolve_usage_log(self.usage_log), session.cassette)
+            _log_usage(resolve_usage_log(usage_log), session.cassette)
         self._stack.append((session, _activate(session)))
         return session
 

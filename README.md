@@ -138,6 +138,19 @@ the block exits, chained from the SDK's error, and the pytest plugin adds the
 diff to the failure report. Create SDK clients with `max_retries=0` in tests so
 a miss fails immediately instead of after the SDK's back-off.
 
+Strings longer than 512 characters, such as base64 images sent as data URLs,
+are shortened in the diff to their first 64 characters, their length and a
+SHA-256 prefix:
+
+```text
+-      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAD…[412816 chars, sha256:9c1f04be27aa]"
++      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAD…[409332 chars, sha256:e2d7a51c0f93]"
+```
+
+Two different images show different hashes; the same image shows the same
+hash. This only changes how the error reads: matching and the cassette always
+use the full value.
+
 ## Request matching
 
 By default two requests match when their **method**, **host** (including the
@@ -179,6 +192,72 @@ come back in the same order. Once every copy has played, `replay` mode raises
 (or pass `allow_playback_repeats=True` to keep returning the last one) and
 `auto` mode records another.
 
+### Values that change on every run: `normalizers`
+
+Some requests carry values that differ on every run although the call is
+logically the same: LiteLLM's generated `call_<uuid4>` tool call ids (sent
+back in the next request's `tool_call_id`), database UUIDs in tool results,
+timestamps in prompts. `ignore_fields` cannot reach them inside lists and
+message text. `normalizers` can:
+
+```python
+from llm_replay import ISO_DATETIME_PATTERN, TOOL_CALL_ID_PATTERN, UUID_PATTERN, replay
+
+with replay("categorise", normalizers=[TOOL_CALL_ID_PATTERN, UUID_PATTERN, ISO_DATETIME_PATTERN]):
+    agent.run("Categorise my last transaction")   # LiteLLM + Ollama tool calls
+```
+
+Only when comparing, every regex match in either body (every string in the
+JSON, or the whole text of a non-JSON body) becomes a numbered placeholder:
+the first distinct value is `<norm:1>`, the next `<norm:2>`, and a repeated
+value reuses its number. Numbers are shared by all patterns and given in order
+of first appearance (object keys in sorted order), so this recorded turn
+
+```json
+{"tool_calls": [{"id": "call_9f1c..."}], "tool_call_id": "call_9f1c...", "content": "txn 3f2b8c1e-..."}
+```
+
+and a live one with fresh ids both compare as
+`{"tool_calls": [{"id": "<norm:2>"}], "tool_call_id": "<norm:2>", "content": "txn <norm:1>"}`.
+Requests match only when their variable values line up the same way, so a
+swapped tool call / tool result pairing is still a miss. The cassette and the
+responses keep the real values: normalizers never change what is stored or
+replayed (unlike `scrubbers`, which would give parallel tool calls identical
+ids). Miss diffs show the normalized form.
+
+The built-in patterns are `UUID_PATTERN`, `ISO_DATETIME_PATTERN` and
+`TOOL_CALL_ID_PATTERN` (`call_[A-Za-z0-9_\-]{8,}`); any regex string or
+compiled pattern works.
+
+## Traffic that is not an LLM call: `passthrough_hosts`
+
+Inside a `replay` block every httpx client is intercepted, including your own
+app under test, tracing exporters (Langfuse, LangSmith, OTLP) and model
+downloads. List those hosts in `passthrough_hosts` and their requests go
+straight through in **every** mode, `replay` included: never matched, recorded,
+scrubbed or counted as a miss.
+
+```python
+import httpx
+from llm_replay import replay
+
+from myapp.main import app   # a FastAPI app whose endpoints call an LLM
+
+async def test_chat_endpoint():
+    async with (
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        replay("chat_endpoint", passthrough_hosts=["test", "*.langfuse.com", "localhost:4318"]),
+    ):
+        response = await client.post("/chat", json={"message": "Where did my money go?"})
+        assert response.status_code == 200   # the app ran; only its LLM calls were replayed
+```
+
+Each entry matches the hostname or `host:port` (the scheme's default port when
+the URL has none), case-insensitively, with `fnmatch` globs: `"test"`,
+`"localhost:4318"`, `"*.langfuse.com"`, `"huggingface.co"`. When the option is
+not given, `LLM_REPLAY_PASSTHROUGH_HOSTS` (comma-separated) is used, then the
+pytest ini key `llm_replay_passthrough_hosts`.
+
 ## Streaming
 
 Streaming responses work unchanged: `stream=True` in the OpenAI SDK,
@@ -203,10 +282,12 @@ Before anything is written:
 
 - **Headers are dropped**: `authorization`, `x-api-key`, `api-key`,
   `openai-organization`, `openai-project`, `anthropic-organization-id`,
-  `cookie`, `set-cookie`, `proxy-authorization`, `x-goog-api-key`.
+  `cookie`, `set-cookie`, `proxy-authorization`, `x-goog-api-key`,
+  `x-amz-security-token` (AWS temporary credentials, e.g. Bedrock).
 - **API-key shapes are redacted** wherever they appear (bodies, URLs, stream
   events, other headers): `sk-…`, `sk-ant-…`, `AIza…`, `gsk_…`, `hf_…`, `xai-…`,
-  `Bearer …`.
+  `Bearer …`, and AWS access key ids (`AKIA…`, `ASIA…`, for example in a
+  presigned URL's `X-Amz-Credential`).
 - **Query parameters** `key`, `api_key`, `api-key` and `token` become `REDACTED`.
 - **Your own patterns** apply to bodies and URLs as well:
 
@@ -294,14 +375,44 @@ pytestmark = pytest.mark.llm_replay(chunk_delay=0)   # module or class level; th
 Cassettes are named after the test: `tests/unit/test_chat.py::TestBot::test_hi[gpt-4o]`
 becomes `tests/cassettes/unit/test_chat/TestBot.test_hi[gpt-4o].yaml`.
 
-| Option                   | ini key           | Env var           | Default                                     |
-| ------------------------ | ----------------- | ----------------- | ------------------------------------------- |
-| `--llm-replay-mode`      | `llm_replay_mode` | `LLM_REPLAY_MODE` | `auto`                                      |
-| `--llm-replay-dir`       | `llm_replay_dir`  | `LLM_REPLAY_DIR`  | `tests/cassettes` (relative to the rootdir) |
-| `--llm-replay-usage-log` |                   |                   | `<dir>/.llm-replay-used.txt`                |
+| Option                      | ini key                        | Env var                         | Default                                     |
+| --------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------- |
+| `--llm-replay-mode`         | `llm_replay_mode`              | `LLM_REPLAY_MODE`               | `auto`                                      |
+| `--llm-replay-dir`          | `llm_replay_dir`               | `LLM_REPLAY_DIR`                | `tests/cassettes` (relative to the rootdir) |
+| `--llm-replay-usage-log`    |                                |                                 | `<dir>/.llm-replay-used.txt`                |
+| marker `passthrough_hosts=` | `llm_replay_passthrough_hosts` | `LLM_REPLAY_PASSTHROUGH_HOSTS`  | none                                        |
 
 Mode precedence: `--llm-replay-mode`, then the marker's `mode`, then
-`LLM_REPLAY_MODE`, then the ini key.
+`LLM_REPLAY_MODE`, then the ini key. Passthrough hosts: the marker, then
+`set_defaults`, then `LLM_REPLAY_PASSTHROUGH_HOSTS`, then the ini key (one host
+per line).
+
+### Project-wide defaults: `set_defaults`
+
+When hundreds of tests need the same options, set them once in `conftest.py`:
+
+```python
+# tests/conftest.py
+import llm_replay
+from llm_replay import ISO_DATETIME_PATTERN, TOOL_CALL_ID_PATTERN, UUID_PATTERN
+
+llm_replay.set_defaults(
+    passthrough_hosts=["test", "*.langfuse.com", "localhost:4318", "huggingface.co"],
+    normalizers=[TOOL_CALL_ID_PATTERN, UUID_PATTERN, ISO_DATETIME_PATTERN],
+    # no "host": Ollama is localhost:11434 on a laptop, host.docker.internal:11434 in Docker
+    match_on=["method", "path", "body"],
+)
+```
+
+`set_defaults()` takes the keyword options of `replay()` except `name`, `mode`
+and `cassette_dir` (those keep their own CLI / env / ini settings). Options are
+checked immediately (an invalid one raises `LLMReplayError`); later calls add
+to earlier ones, and passing `None` removes one. An option given to `replay()`
+or to a marker still wins. Every `replay()` and the `llm_replay` fixture read
+the defaults when their block starts, so decorators defined before
+`conftest.py` ran are covered too. `llm_replay.reset_defaults()` goes back to
+the built-in defaults. Explicit `ReplayTransport` / `AsyncReplayTransport`
+instances do not use them.
 
 ## GitHub Actions
 
